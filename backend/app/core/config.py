@@ -1,0 +1,59 @@
+from pydantic_settings import BaseSettings
+from typing import List
+import os
+
+
+class Settings(BaseSettings):
+    # LLM
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4o-mini"
+    openai_embedding_model: str = "text-embedding-3-small"
+
+    # Embeddings
+    use_local_embeddings: bool = True
+    local_embedding_model: str = "all-MiniLM-L6-v2"
+
+    # ChromaDB
+    chroma_persist_dir: str = "./data/chroma"
+    chroma_collection_name: str = "metis_knowledge"
+
+    # Storage
+    upload_dir: str = "./data/uploads"
+    max_file_size_mb: int = 50
+
+    # Chunking
+    chunk_size: int = 512
+    chunk_overlap: int = 50
+
+    # Retrieval
+    top_k_retrieval: int = 20
+    top_k_rerank: int = 5
+    similarity_threshold: float = 0.3
+
+    # Server
+    api_host: str = "0.0.0.0"
+    api_port: int = 8000
+    cors_origins: str = "http://localhost:5173,http://localhost:3000"
+
+    # Evaluation
+    enable_evaluation: bool = True
+    eval_sample_rate: float = 0.1
+
+    # Guardrails
+    enable_guardrails: bool = True
+    max_query_length: int = 2000
+
+    # Observability
+    log_level: str = "INFO"
+    enable_prometheus: bool = True
+
+    @property
+    def cors_origins_list(self) -> List[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",")]
+
+    class Config:
+        env_file = ".env"
+        case_sensitive = False
+
+
+settings = Settings()
