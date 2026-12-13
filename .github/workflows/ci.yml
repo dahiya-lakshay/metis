@@ -1,0 +1,42 @@
+name: METIS CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  frontend-build:
+    name: Frontend TypeScript & Vite Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  backend-test:
+    name: Backend FastAPI Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install core test dependencies
+        run: |
+          pip install --upgrade pip
+          pip install fastapi uvicorn pydantic pydantic-settings python-multipart python-dotenv pypdf python-docx chromadb sentence-transformers rank-bm25 numpy scikit-learn openai tiktoken httpx aiofiles python-dateutil sqlalchemy aiosqlite greenlet pytest
+      - name: Run pytest
+        run: pytest tests/ -v
