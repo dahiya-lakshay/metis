@@ -1,0 +1,29 @@
+# OS & Editor
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# Environment & Secrets
+.env
+.env.local
+backend/.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+
+# Backend Runtime Data
+backend/data/
+*.db
+*.sqlite3
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.log
