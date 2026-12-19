@@ -7,9 +7,10 @@
 - [ ] `refactor`: Code refactoring
 - [ ] `docs`: Documentation / architecture update
 - [ ] `test`: Test coverage addition
+- [ ] `build` / `ci`: Build or pipeline change
 
 ## Verification Checklist
-- [ ] `cd frontend && npm run build` passes with zero TypeScript errors
-- [ ] `cd backend && pytest tests/ -v` passes
+- [ ] `cd frontend && npm run lint && npm run build` passes
+- [ ] `cd backend && ruff check app tests && pytest` passes
 - [ ] Verified desktop (`1440px`) and mobile (`390px`) layouts
 - [ ] No fabricated metrics, mock citations, or dead UI controls
