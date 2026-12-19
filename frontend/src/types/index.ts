@@ -141,11 +141,10 @@ export interface TraceRecord {
   created_at: string;
 }
 
+/** One successful request, as returned by GET /analytics/latency. */
 export interface LatencyPoint {
   timestamp: string;
-  avg_latency_ms: number;
-  p95_latency_ms?: number;
-  count?: number;
+  latency_ms: number;
 }
 
 export interface VolumePoint {
