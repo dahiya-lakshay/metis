@@ -178,3 +178,7 @@ docs/                   architecture notes and screenshots
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the branching model, commit conventions and checks.
+
+## License
+
+Released under the [MIT License](LICENSE).
