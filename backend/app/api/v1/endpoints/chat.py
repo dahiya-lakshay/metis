@@ -15,9 +15,10 @@ from app.core.database import ConversationRecord, MessageRecord, async_session_m
 from app.core.logging import logger
 from app.models.schemas import QueryRequest, QueryResponse, ConversationSummary, ConversationDetail, ChatMessage, FeedbackRequest
 from app.services.retrieval import retrieve_chunks
-from app.services.generation import generate_completion, stream_completion, build_context_and_citations
+from app.services.generation import generate_completion, stream_completion, build_context_and_citations, get_active_provider_name
 from app.services.guardrails import check_input_guardrails, check_output_guardrails
 from app.services.observability import log_request_trace
+from app.services.evaluation import record_evaluation
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -74,6 +75,13 @@ async def save_messages(
             )
         )
         await session.commit()
+
+    await record_evaluation(
+        message_id=assist_msg.id,
+        query=user_query,
+        answer=assistant_response,
+        citations=citations,
+    )
 
 
 @router.post("/query")
@@ -226,7 +234,7 @@ async def stream_query(request: QueryRequest, background_tasks: BackgroundTasks)
         done_data = json.dumps({
             "type": "done",
             "latency_ms": total_ms,
-            "model": "mock" if not __import__('app.core.config', fromlist=['settings']).settings.openai_api_key else "openai",
+            "model": get_active_provider_name(),
         })
         yield f"data: {done_data}\n\n"
 
@@ -335,6 +343,7 @@ async def delete_conversation(conversation_id: str):
             sql_delete(ConversationRecord).where(ConversationRecord.id == conversation_id)
         )
         await session.commit()
+
     return {"message": "Conversation deleted"}
 
 
@@ -348,4 +357,5 @@ async def submit_feedback(request: FeedbackRequest):
             .values(feedback=request.feedback)
         )
         await session.commit()
+
     return {"message": "Feedback recorded"}
