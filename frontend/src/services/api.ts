@@ -12,6 +12,7 @@ import type {
   SystemHealth,
   SystemSettings,
   TraceRecord,
+  UploadMultipleResponse,
   UploadResponse,
   VolumePoint,
 } from '../types';
@@ -71,11 +72,11 @@ export async function uploadDocument(file: File): Promise<UploadResponse> {
 export async function uploadMultipleDocuments(files: File[]): Promise<UploadResponse[]> {
   const formData = new FormData();
   files.forEach((file) => formData.append('files', file));
-  const { data } = await client.post<UploadResponse[]>('/ingest/upload-multiple', formData, {
+  const { data } = await client.post<UploadMultipleResponse>('/ingest/upload-multiple', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 120000,
   });
-  return data;
+  return data.uploads;
 }
 
 export async function fetchIngestionStatus(docId: string): Promise<IngestionStatusResponse> {
