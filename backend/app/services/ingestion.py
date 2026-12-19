@@ -135,12 +135,23 @@ def chunk_text(
 _embedding_model = None
 
 
+def _hub_model_id(name: str) -> str:
+    """Accept the short sentence-transformers name (e.g. all-MiniLM-L6-v2)."""
+    return name if "/" in name else f"sentence-transformers/{name}"
+
+
 def get_embedding_model():
+    """Load the embedding model once.
+
+    Inference runs on ONNX Runtime (via fastembed) rather than PyTorch: the
+    outputs match the sentence-transformers model, at a fraction of the memory
+    and image size, so the backend fits on small CPU hosts.
+    """
     global _embedding_model
     if _embedding_model is None:
         logger.info(f"Loading embedding model: {settings.local_embedding_model}")
-        from sentence_transformers import SentenceTransformer
-        _embedding_model = SentenceTransformer(settings.local_embedding_model)
+        from fastembed import TextEmbedding
+        _embedding_model = TextEmbedding(_hub_model_id(settings.local_embedding_model))
         logger.info("Embedding model loaded")
     return _embedding_model
 
@@ -152,8 +163,7 @@ def embed_texts(texts: List[str]) -> List[List[float]]:
 
     if settings.use_local_embeddings or not settings.openai_api_key:
         model = get_embedding_model()
-        embeddings = model.encode(texts, convert_to_numpy=True, show_progress_bar=False)
-        return embeddings.tolist()
+        return [vector.tolist() for vector in model.embed(texts)]
     else:
         # OpenAI embeddings
         from openai import OpenAI
