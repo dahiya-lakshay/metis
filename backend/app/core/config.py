@@ -9,6 +9,15 @@ class Settings(BaseSettings):
     openai_model: str = "gpt-4o-mini"
     openai_embedding_model: str = "text-embedding-3-small"
 
+    # Groq (free-tier, OpenAI-compatible hosted inference)
+    groq_api_key: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
+
+    # Ollama (free, local inference — opportunistic fallback when no keys are set)
+    enable_ollama: bool = True
+    ollama_base_url: str = "http://localhost:11434/v1"
+    ollama_model: str = "llama3.2:3b"
+
     # Embeddings
     use_local_embeddings: bool = True
     local_embedding_model: str = "all-MiniLM-L6-v2"
