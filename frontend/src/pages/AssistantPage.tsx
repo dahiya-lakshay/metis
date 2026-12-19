@@ -27,6 +27,69 @@ import { useToast } from '../contexts/ToastContext';
 import { ConfirmModal } from '../components/ConfirmModal';
 import type { ChatMessage, Citation, ConversationSummary } from '../types';
 
+/** Splits text on `[N]` citation markers and renders each as a clickable pill
+ * linked to the matching source card, Perplexity-style inline citations. */
+function renderCitationMarkers(
+  text: string,
+  citations: Citation[] | undefined,
+  highlightedCitation: string | null,
+  msgIdx: number,
+  onPillClick: (citationIdx: number) => void
+): React.ReactNode[] {
+  if (!citations || citations.length === 0 || !text.includes('[')) return [text];
+  const regex = /\[(\d+)\]/g;
+  const nodes: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let key = 0;
+
+  while ((match = regex.exec(text)) !== null) {
+    const num = parseInt(match[1], 10);
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+    const citation = citations[num - 1];
+    if (citation) {
+      const citKey = `${msgIdx}-${citation.id}`;
+      nodes.push(
+        <button
+          key={`cite-${key++}`}
+          type="button"
+          className={`citation-pill ${highlightedCitation === citKey ? 'highlighted' : ''}`}
+          title={citation.document_name}
+          onClick={(e) => {
+            e.stopPropagation();
+            onPillClick(num - 1);
+          }}
+        >
+          {num}
+        </button>
+      );
+    } else {
+      nodes.push(match[0]);
+    }
+    lastIndex = regex.lastIndex;
+  }
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+  return nodes;
+}
+
+function withCitationMarkers(
+  children: React.ReactNode,
+  citations: Citation[] | undefined,
+  highlightedCitation: string | null,
+  msgIdx: number,
+  onPillClick: (citationIdx: number) => void
+): React.ReactNode {
+  return React.Children.map(children, (child) =>
+    typeof child === 'string'
+      ? renderCitationMarkers(child, citations, highlightedCitation, msgIdx, onPillClick)
+      : child
+  );
+}
+
 const SUGGESTED_QUERIES = [
   {
     title: 'Summarize key policies',
@@ -224,6 +287,18 @@ export const AssistantPage: React.FC = () => {
     setMessages((prev) =>
       prev.map((m, i) => (i === prev.length - 1 ? { ...m, isStreaming: false } : m))
     );
+  };
+
+  const handleCitationPillClick = (msgIdx: number, citationIdx: number) => {
+    const citation = messages[msgIdx]?.citations?.[citationIdx];
+    if (!citation) return;
+    const citKey = `${msgIdx}-${citation.id}`;
+    setHighlightedCitation((prev) => (prev === citKey ? null : citKey));
+    requestAnimationFrame(() => {
+      document
+        .getElementById(`citation-card-${citKey}`)
+        ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
   };
 
   const handleCopy = async (text: string, idx: number) => {
@@ -442,8 +517,41 @@ export const AssistantPage: React.FC = () => {
                     </div>
 
                     <div className="message-content">
-                      <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
-                      {msg.isStreaming && <span className="stream-cursor" />}
+                      <ReactMarkdown
+                        remarkPlugins={[remarkGfm]}
+                        components={{
+                          p: ({ children }) => (
+                            <p>
+                              {withCitationMarkers(
+                                children,
+                                msg.citations,
+                                highlightedCitation,
+                                idx,
+                                (citationIdx) => handleCitationPillClick(idx, citationIdx)
+                              )}
+                            </p>
+                          ),
+                          li: ({ children }) => (
+                            <li>
+                              {withCitationMarkers(
+                                children,
+                                msg.citations,
+                                highlightedCitation,
+                                idx,
+                                (citationIdx) => handleCitationPillClick(idx, citationIdx)
+                              )}
+                            </li>
+                          ),
+                        }}
+                      >
+                        {msg.content}
+                      </ReactMarkdown>
+                      {msg.isStreaming && !msg.content && (
+                        <span className="pixel-loader" role="status" aria-label="Generating response">
+                          <span /><span /><span /><span /><span />
+                        </span>
+                      )}
+                      {msg.isStreaming && msg.content && <span className="stream-cursor" />}
                     </div>
 
                     {/* Actions */}
@@ -545,6 +653,7 @@ export const AssistantPage: React.FC = () => {
                             return (
                               <div
                                 key={cit.id || cIdx}
+                                id={`citation-card-${citKey}`}
                                 className={`citation-card ${isHighlighted ? 'highlighted' : ''}`}
                                 onClick={() =>
                                   setHighlightedCitation(isHighlighted ? null : citKey)
