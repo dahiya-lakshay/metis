@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Search, RefreshCw, Eye, Trash2, UploadCloud, X, FileText } from 'lucide-react';
+import { Search, RefreshCw, Eye, Trash2, UploadCloud, X } from 'lucide-react';
 import {
   deleteDocument,
   fetchDocumentPreview,
@@ -187,7 +187,7 @@ export const RepositoryPage: React.FC = () => {
           </div>
         ) : documents.length === 0 ? (
           <div className="card" style={{ padding: '56px 24px', textAlign: 'center' }}>
-            <FileText size={26} style={{ margin: '0 auto 12px', color: 'var(--color-text-tertiary)' }} />
+            <span className="pixel-diamond" aria-hidden="true" />
             <div className="font-serif" style={{ fontSize: 20, marginBottom: 6 }}>
               No matching documents
             </div>

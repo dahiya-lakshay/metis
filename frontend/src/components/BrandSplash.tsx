@@ -13,7 +13,7 @@ const BOOT_STAGES = [
 ];
 
 export const BrandSplash: React.FC<BrandSplashProps> = ({
-  durationMs = 5000,
+  durationMs = 2000,
   onComplete,
 }) => {
   const [progress, setProgress] = useState(0);
@@ -65,17 +65,6 @@ export const BrandSplash: React.FC<BrandSplashProps> = ({
       <div className="brand-splash-grid" aria-hidden="true" />
 
       <div className="brand-splash-inner">
-        <div className="brand-splash-mark" aria-hidden="true">
-          <svg width="28" height="28" viewBox="0 0 16 16" fill="none">
-            <path
-              d="M2 13V3L8 9L14 3V13"
-              stroke="currentColor"
-              strokeWidth="1.75"
-              strokeLinecap="square"
-            />
-          </svg>
-        </div>
-
         <div className="mono-eyebrow" style={{ letterSpacing: '0.18em', marginBottom: 10 }}>
           ENTERPRISE KNOWLEDGE INTELLIGENCE
         </div>

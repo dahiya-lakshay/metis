@@ -132,6 +132,7 @@ export const ObservabilityPage: React.FC = () => {
             </div>
           ) : filtered.length === 0 ? (
             <div className="card-body" style={{ color: 'var(--color-text-tertiary)', fontSize: 13, padding: 36, textAlign: 'center' }}>
+              <span className="pixel-diamond" aria-hidden="true" />
               No matching request traces recorded yet.
             </div>
           ) : (
