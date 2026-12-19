@@ -22,7 +22,7 @@ which the UI polls through `GET /ingest/status/{id}`.
 | Step | Implementation |
 |---|---|
 | Extract | PDF page by page (`pypdf`, so chunks keep page numbers), DOCX paragraphs, TXT/Markdown as UTF-8 |
-| Chunk | Word windows of `CHUNK_SIZE × 0.75` words (384 by default) overlapping by `CHUNK_OVERLAP × 0.75` (37) |
+| Chunk | Windows of `CHUNK_SIZE` (230) tokens of the embedding model's own tokenizer, overlapping by `CHUNK_OVERLAP` (40), cut at word boundaries. With the two special tokens a chunk fits all-MiniLM-L6-v2's 256-token input, so no text is silently truncated when embedded. (With OpenAI embeddings, sizes are approximated at 0.75 words per token.) |
 | Embed | `all-MiniLM-L6-v2` on ONNX Runtime, or OpenAI embeddings if configured |
 | Store | ChromaDB collection (cosine HNSW); reprocessing deletes old chunks first |
 
@@ -48,14 +48,20 @@ Ingestion is built to run on a small CPU instance without disturbing the rest of
 
 Dense search handles paraphrase; BM25 handles exact identifiers. The pipeline combines both:
 
-1. **Dense search**: top `TOP_K_RETRIEVAL` (20) chunks by cosine similarity; similarity below
-   `SIMILARITY_THRESHOLD` (0.3) is discarded.
+1. **Dense search**: top `TOP_K_RETRIEVAL` (20) chunks by cosine similarity.
 2. **BM25** (k1 = 1.5, b = 0.75) over those candidates.
 3. **Reciprocal Rank Fusion**: `score(d) = Σ 1 / (60 + rank_r(d))` over the two rankings, which
    avoids mixing incomparable raw scores.
 4. **Cross-encoder rerank** with `ms-marco-MiniLM-L-6-v2`; its logit is mapped through the
-   logistic function so relevance is a 0–1 probability. The top `TOP_K_RERANK` (5, adjustable
-   per request) are kept. If the reranker cannot load, the fused order is used.
+   logistic function so relevance is a 0–1 probability. It reads the best 12 fused candidates,
+   and the top `TOP_K_RERANK` (5, adjustable per request) are kept. If the reranker cannot
+   load, the fused order is used.
+5. **Confidence**: a passage counts as relevant when its similarity reaches
+   `SIMILARITY_THRESHOLD` (0.3) *or* the cross-encoder scores it at least 0.05. The threshold is
+   not a hard gate, because a passage that answers a question can sit below it. When nothing is
+   relevant, the top 3 dense candidates are passed on flagged `low_confidence`, and the grounded
+   prompt lets the model decline. For a follow-up ("why not the other one?") that finds nothing
+   relevant on its own, the search is repeated with the previous question prepended.
 
 Each stage is timed and the timings go into the request trace.
 
@@ -63,17 +69,24 @@ Each stage is timed and the timings go into the request trace.
 
 Retrieved chunks are numbered `[1]…[n]` in a system prompt that restricts the model to the
 context, requires citation markers and requires an explicit statement when the context is
-insufficient. The last six conversation turns are included; temperature is 0.1. Citations are
+insufficient. The last four messages of the conversation are included, with earlier answers
+trimmed to 700 characters, since the whole prompt counts against a hosted provider's
+tokens-per-minute limit; temperature is 0.1. Citations are
 built from the same ordered list as the prompt, so marker `[n]` always refers to citation *n*.
 
 **Provider resolution**, evaluated per request:
 
 | Priority | Provider | Behaviour on failure |
 |---|---|---|
-| 1 | OpenAI (`OPENAI_API_KEY`) | strict: error shown to the user |
+| 1 | OpenAI (`OPENAI_API_KEY`) | strict: a plain error notice is shown, details go to the log |
 | 2 | Groq (`GROQ_API_KEY`) | strict |
 | 3 | Ollama (`ENABLE_OLLAMA`) | opportunistic: 2 s connect timeout, then demo response |
 | 4 | Demo response | deterministic text listing the retrieved passages |
+
+**Rate limits.** Hosted providers are called with up to four retries, which wait as the
+provider's `retry-after` asks; that rides out a free tier's per-minute token window. If the
+limit still holds, the answer is a notice that the model's usage limit is reached, followed by
+the top three retrieved passages with their citations, instead of an error.
 
 **Streaming** (`POST /chat/stream`) emits Server-Sent Events in a fixed order:
 
