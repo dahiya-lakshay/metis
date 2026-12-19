@@ -123,27 +123,39 @@ async def delete_document(doc_id: str):
 
 
 @router.get("/{doc_id}/preview")
-async def preview_document(doc_id: str, max_chars: int = 2000):
-    """Get a text preview of a document."""
+async def preview_document(doc_id: str, limit: int = 20):
+    """Get a preview of a document's indexed chunks from the vector store."""
     async with async_session_maker() as session:
         doc = await session.get(DocumentRecord, doc_id)
         if not doc:
             raise HTTPException(status_code=404, detail="Document not found")
 
-    file_path = os.path.join(settings.upload_dir, doc.filename)
-    if not os.path.exists(file_path):
-        raise HTTPException(status_code=404, detail="File not found on disk")
+    from app.core.database import get_chroma_collection
+    collection = get_chroma_collection()
+    result = collection.get(
+        where={"document_id": doc_id},
+        include=["documents", "metadatas"],
+    )
 
-    try:
-        from app.services.ingestion import extract_text
-        pages, _ = extract_text(file_path, doc.file_type)
-        if not pages:
-            return {"preview": "No text could be extracted from this document."}
+    rows = sorted(
+        zip(result["ids"], result["documents"], result["metadatas"]),
+        key=lambda r: r[2].get("chunk_index", 0),
+    )
 
-        full_text = "\n\n".join(p["text"] for p in pages[:3])
-        return {
-            "preview": full_text[:max_chars] + ("..." if len(full_text) > max_chars else ""),
-            "total_pages": len(pages),
+    chunks = [
+        {
+            "index": meta.get("chunk_index", i),
+            "content": text,
+            "page_number": meta.get("page_number"),
+            "section": meta.get("section"),
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Preview failed: {str(e)}")
+        for i, (_, text, meta) in enumerate(rows[:limit])
+    ]
+
+    return {
+        "id": doc.id,
+        "filename": doc.original_filename,
+        "file_type": doc.file_type,
+        "chunks": chunks,
+        "total_chunks": len(rows),
+    }
