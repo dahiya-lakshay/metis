@@ -104,21 +104,71 @@ def mock_stream_response(query: str, chunks: List[Dict[str, Any]]):
             "Please upload documents first using the Ingestion Centre."
         )
     else:
-        doc_names = list(set(c.get("metadata", {}).get("document_name", "document") for c in chunks))
+        # Citation indices below are guaranteed to line up with build_context_and_citations(),
+        # which numbers citations in the same order as `chunks` — so [N] always refers to chunks[N-1].
+        doc_names = list(dict.fromkeys(
+            c.get("metadata", {}).get("document_name", "document") for c in chunks
+        ))
+        per_chunk_refs = " ".join(f"[{i}]" for i in range(1, len(chunks) + 1))
         response = (
-            f"Based on the indexed documents, I found {len(chunks)} relevant passages "
-            f"from {len(doc_names)} source(s): {', '.join(doc_names[:3])}.\n\n"
+            f"Based on the indexed documents, I found {len(chunks)} relevant passage(s) "
+            f"from {len(doc_names)} source(s) {per_chunk_refs}.\n\n"
             f"**Note:** This is a demonstration response. Configure an OpenAI API key in the "
             f"backend `.env` file to enable full AI-generated answers.\n\n"
             f"The retrieved context covers topics relevant to your query: **\"{query}\"**\n\n"
-            f"The top result excerpt:\n> {chunks[0]['text'][:300]}..."
+            f"The top result excerpt [1]:\n> {chunks[0]['text'][:300]}..."
         )
 
     for word in response.split(" "):
         yield word + " "
 
 
-# ─── OpenAI Streaming ─────────────────────────────────────────────────────────
+# ─── Provider Resolution ──────────────────────────────────────────────────────
+# Priority: OpenAI (paid, explicit) > Groq (free tier, explicit) > Ollama (free,
+# local, opportunistic) > mock. OpenAI/Groq are "strict" — a configured provider
+# that fails surfaces the error, since the user deliberately set it up. Ollama is
+# opportunistic — most users won't have it running, so failures fall back to the
+# mock response instead of breaking the app out of the box.
+
+class _ProviderInfo:
+    def __init__(self, provider: str, base_url: Optional[str], api_key: str, model: str, strict: bool):
+        self.provider = provider
+        self.base_url = base_url
+        self.api_key = api_key
+        self.model = model
+        self.strict = strict
+
+
+def _select_provider(model_override: Optional[str] = None) -> Optional[_ProviderInfo]:
+    if settings.openai_api_key and settings.openai_api_key != "your_openai_api_key_here":
+        return _ProviderInfo("openai", None, settings.openai_api_key, model_override or settings.openai_model, True)
+    if settings.groq_api_key:
+        return _ProviderInfo("groq", "https://api.groq.com/openai/v1", settings.groq_api_key, model_override or settings.groq_model, True)
+    if settings.enable_ollama:
+        return _ProviderInfo("ollama", settings.ollama_base_url, "ollama", model_override or settings.ollama_model, False)
+    return None
+
+
+def get_active_provider_name() -> str:
+    """Name of the provider that would be used right now, without opening a connection."""
+    info = _select_provider()
+    return info.provider if info else "mock"
+
+
+def _build_client(provider: "_ProviderInfo"):
+    from openai import AsyncOpenAI
+    if provider.strict:
+        return AsyncOpenAI(api_key=provider.api_key, base_url=provider.base_url)
+    # Opportunistic (Ollama): connect fails fast (nothing listening -> instant
+    # refusal) so an unavailable server falls back to mock in milliseconds, but
+    # the read timeout stays generous — CPU-only local inference genuinely
+    # takes tens of seconds, and that's not a failure worth bailing out of.
+    import httpx
+    timeout = httpx.Timeout(connect=2.0, read=90.0, write=10.0, pool=5.0)
+    return AsyncOpenAI(api_key=provider.api_key, base_url=provider.base_url, timeout=timeout, max_retries=0)
+
+
+# ─── LLM Completion (OpenAI, Groq, or Ollama — all OpenAI-compatible) ─────────
 
 async def stream_completion(
     query: str,
@@ -128,22 +178,19 @@ async def stream_completion(
 ) -> AsyncIterator[str]:
     """Stream completion tokens."""
     context, citations = build_context_and_citations(chunks)
-    model = model or settings.openai_model
+    provider = _select_provider(model)
 
-    if not settings.openai_api_key or settings.openai_api_key == "your_openai_api_key_here":
-        # Mock mode
+    if provider is None:
         for token in mock_stream_response(query, chunks):
             yield token
         return
 
-    from openai import AsyncOpenAI
-    client = AsyncOpenAI(api_key=settings.openai_api_key)
-
+    client = _build_client(provider)
     messages = build_messages(query, context, conversation_history)
 
     try:
         stream = await client.chat.completions.create(
-            model=model,
+            model=provider.model,
             messages=messages,
             stream=True,
             temperature=0.1,
@@ -156,8 +203,13 @@ async def stream_completion(
                 yield delta.content
 
     except Exception as e:
-        logger.error(f"LLM streaming error: {e}")
-        yield f"\n\n*Error generating response: {str(e)}*"
+        if provider.strict:
+            logger.error(f"{provider.provider} streaming error: {e}")
+            yield f"\n\n*Error generating response: {str(e)}*"
+        else:
+            logger.warning(f"{provider.provider} unavailable ({e}), falling back to demo mode")
+            for token in mock_stream_response(query, chunks):
+                yield token
 
 
 async def generate_completion(
@@ -171,25 +223,21 @@ async def generate_completion(
     Returns (answer_text, citations, metadata)
     """
     context, citations = build_context_and_citations(chunks)
-    model = model or settings.openai_model
+    provider = _select_provider(model)
 
     start = time.time()
-    usage = {}
 
-    if not settings.openai_api_key or settings.openai_api_key == "your_openai_api_key_here":
-        # Mock mode
-        full_text = " ".join(mock_stream_response(query, chunks))
+    if provider is None:
+        full_text = "".join(mock_stream_response(query, chunks))
         elapsed = round((time.time() - start) * 1000, 2)
         return full_text, citations, {"latency_ms": elapsed, "model": "mock", "tokens": {}}
 
-    from openai import AsyncOpenAI
-    client = AsyncOpenAI(api_key=settings.openai_api_key)
-
+    client = _build_client(provider)
     messages = build_messages(query, context, conversation_history)
 
     try:
         response = await client.chat.completions.create(
-            model=model,
+            model=provider.model,
             messages=messages,
             stream=False,
             temperature=0.1,
@@ -198,17 +246,22 @@ async def generate_completion(
 
         answer = response.choices[0].message.content
         usage = {
-            "input_tokens": response.usage.prompt_tokens,
-            "output_tokens": response.usage.completion_tokens,
+            "input_tokens": response.usage.prompt_tokens if response.usage else None,
+            "output_tokens": response.usage.completion_tokens if response.usage else None,
         }
         elapsed = round((time.time() - start) * 1000, 2)
 
         return answer, citations, {
             "latency_ms": elapsed,
-            "model": model,
+            "model": f"{provider.provider}:{provider.model}",
             "tokens": usage,
         }
 
     except Exception as e:
-        logger.error(f"LLM completion error: {e}")
-        raise
+        if provider.strict:
+            logger.error(f"{provider.provider} completion error: {e}")
+            raise
+        logger.warning(f"{provider.provider} unavailable ({e}), falling back to demo mode")
+        full_text = "".join(mock_stream_response(query, chunks))
+        elapsed = round((time.time() - start) * 1000, 2)
+        return full_text, citations, {"latency_ms": elapsed, "model": "mock", "tokens": {}}
