@@ -34,8 +34,11 @@ Ingestion is built to run on a small CPU instance without disturbing the rest of
 - **Off the event loop.** Extraction, embedding and vector-store writes run in worker threads
   (`asyncio.to_thread`), so chat requests and health checks are answered while a document is
   indexed. Retrieval in the chat endpoints runs the same way.
-- **Flat memory.** Chunks are embedded and written 32 at a time, so only one batch of vectors is
-  held in memory regardless of document length.
+- **Flat memory.** Chunks are embedded and written 32 at a time (the model reads them 8 at a time,
+  `INFERENCE_BATCH_SIZE`), so only one batch of vectors is held in memory regardless of document
+  length. Embedding and reranking share one lock, so an upload being indexed and a question being
+  answered never run model inference at the same moment; their memory peaks cannot add up.
+  Uploads are size-checked from the spooled file before their bytes are read.
 - **One at a time.** Documents are indexed sequentially, which bounds peak memory and keeps
   concurrent uploads from competing for the same CPU.
 - **Bounded work.** `MAX_FILE_SIZE_MB` rejects oversized uploads, and `MAX_CHUNKS_PER_DOCUMENT`

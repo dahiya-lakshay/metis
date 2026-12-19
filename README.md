@@ -232,9 +232,10 @@ Both halves run on free tiers with no paid services:
 | API | Render (Docker, 512 MB, 0.1 CPU) | [`render.yaml`](render.yaml) Blueprint builds [`backend/Dockerfile`](backend/Dockerfile); `GROQ_API_KEY` and `CORS_ORIGINS` are set in the dashboard. Steps in [`backend/README.md`](backend/README.md). |
 | UI | Vercel | Root directory `frontend`; `VITE_API_BASE_URL=https://<service>.onrender.com/api/v1`. [`vercel.json`](frontend/vercel.json) rewrites routes to the SPA. |
 
-The models run on ONNX Runtime rather than PyTorch, which is what lets the API fit the free
-instance: measured in the built image under a 512 MB / 0.1 CPU limit, it uses 236 MiB idle and
-453 MiB at peak while indexing and answering. The Blueprint also caps uploads at 10 MB and
+Memory is the tight constraint on the free instance (512 MB). The models run on ONNX Runtime
+rather than PyTorch, and the API runs one model inference at a time in small batches, so indexing
+and answering never reach their memory peaks together; uploads are size-checked before they are
+read. The image also caps malloc arenas and inference threads. The Blueprint caps uploads at 10 MB and
 600 chunks per document (about 12 minutes of indexing at 0.1 CPU), and indexing runs off the
 event loop, so the API keeps answering while a document is processed. Free instances sleep after
 15 minutes idle, so the first request after a pause waits for a cold start, and they have no

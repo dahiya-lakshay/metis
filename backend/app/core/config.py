@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     max_chunks_per_document: int = 0
 
     # Chunking
+    # ONNX inference. Smaller batches keep peak memory low (activations grow
+    # with batch size and the runtime keeps the high-water mark). 0 threads
+    # lets the runtime decide; set 1 on a fractional-CPU host.
+    inference_batch_size: int = 8
+    inference_threads: int = 0
     # In embedding-model tokens. 230 + 2 special tokens fits all-MiniLM-L6-v2's
     # 256-token input, so no part of a chunk is truncated when embedded.
     chunk_size: int = 230

@@ -97,6 +97,11 @@ def extract_text(file_path: str, file_type: str) -> Tuple[List[Dict[str, Any]], 
 
 # ─── Chunking ────────────────────────────────────────────────────────────────
 
+# One model inference at a time across the process. Indexing and a question
+# would otherwise reach their activation-memory peaks together, which is what
+# exhausts a 512 MB instance; with small batches the wait is short.
+inference_lock = threading.Lock()
+
 _BLOCK_CHARS = 50_000  # text is tokenized in blocks of about this size
 _chunk_tokenizer = None
 _chunk_tokenizer_lock = threading.Lock()
@@ -250,7 +255,10 @@ def get_embedding_model():
             if _embedding_model is None:
                 logger.info(f"Loading embedding model: {settings.local_embedding_model}")
                 from fastembed import TextEmbedding
-                _embedding_model = TextEmbedding(_hub_model_id(settings.local_embedding_model))
+                _embedding_model = TextEmbedding(
+                    _hub_model_id(settings.local_embedding_model),
+                    threads=settings.inference_threads or None,
+                )
                 logger.info("Embedding model loaded")
     return _embedding_model
 
@@ -262,7 +270,8 @@ def embed_texts(texts: List[str]) -> List[List[float]]:
 
     if settings.use_local_embeddings or not settings.openai_api_key:
         model = get_embedding_model()
-        return [vector.tolist() for vector in model.embed(texts)]
+        with inference_lock:
+            return [vector.tolist() for vector in model.embed(texts, batch_size=settings.inference_batch_size)]
     else:
         # OpenAI embeddings
         from openai import OpenAI

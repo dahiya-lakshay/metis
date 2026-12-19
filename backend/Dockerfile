@@ -3,10 +3,15 @@ FROM python:3.11-slim
 # Run as an unprivileged user (uid 1000, which some hosts such as Hugging Face
 # Spaces require), owning the app, its data directory and the model cache.
 RUN useradd --create-home --uid 1000 user
+# Sized for small hosts (Render free: 512 MB, 0.1 CPU): glibc would give every
+# worker thread its own malloc arena, and one inference thread matches the CPU
+# share.
 ENV HOME=/home/user \
     PATH=/home/user/.local/bin:$PATH \
     PYTHONUNBUFFERED=1 \
-    FASTEMBED_CACHE_PATH=/home/user/.cache/fastembed
+    FASTEMBED_CACHE_PATH=/home/user/.cache/fastembed \
+    MALLOC_ARENA_MAX=2 \
+    INFERENCE_THREADS=1
 
 WORKDIR /home/user/app
 # WORKDIR is created as root; hand the app and data directories to the runtime user.
