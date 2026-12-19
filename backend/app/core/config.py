@@ -48,7 +48,6 @@ class Settings(BaseSettings):
 
     # Evaluation
     enable_evaluation: bool = True
-    eval_sample_rate: float = 0.1
 
     # Guardrails
     enable_guardrails: bool = True
@@ -56,13 +55,13 @@ class Settings(BaseSettings):
 
     # Observability
     log_level: str = "INFO"
-    enable_prometheus: bool = True
 
     @property
     def cors_origins_list(self) -> List[str]:
         return [origin.strip() for origin in self.cors_origins.split(",")]
 
-    model_config = SettingsConfigDict(env_file=".env", case_sensitive=False)
+    # extra="ignore": keys left in an older .env must not stop the server from starting.
+    model_config = SettingsConfigDict(env_file=".env", case_sensitive=False, extra="ignore")
 
 
 settings = Settings()

@@ -47,7 +47,6 @@ async def get_settings():
         },
         "evaluation": {
             "enabled": settings.enable_evaluation,
-            "sample_rate": settings.eval_sample_rate,
         },
         "storage": {
             "upload_dir": settings.upload_dir,

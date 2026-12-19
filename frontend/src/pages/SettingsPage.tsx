@@ -83,7 +83,7 @@ export const SettingsPage: React.FC = () => {
                   <Cpu />
                   <span>Model &amp; Embeddings</span>
                 </div>
-                <StatusBadge status={settings.llm.mode === 'mock' ? 'warn' : 'indexed'} />
+                <StatusBadge status={settings.llm.mode === 'mock' ? 'demo' : 'active'} />
               </div>
               <div className="card-body" style={{ paddingTop: 6, paddingBottom: 6 }}>
                 <Row label="Generation Mode" value={settings.llm.mode.toUpperCase()} />
@@ -111,8 +111,8 @@ export const SettingsPage: React.FC = () => {
                 </div>
               </div>
               <div className="card-body" style={{ paddingTop: 6, paddingBottom: 6 }}>
-                <Row label="Chunk Size" value={`${settings.chunking.chunk_size} chars`} />
-                <Row label="Chunk Overlap" value={`${settings.chunking.chunk_overlap} chars`} />
+                <Row label="Chunk Size" value={`${settings.chunking.chunk_size} tokens`} />
+                <Row label="Chunk Overlap" value={`${settings.chunking.chunk_overlap} tokens`} />
                 <Row label="Top-K Retrieval" value={settings.retrieval.top_k_retrieval} />
                 <Row label="Top-K Rerank" value={settings.retrieval.top_k_rerank} />
                 <Row label="Similarity Threshold" value={settings.retrieval.similarity_threshold} />
@@ -130,7 +130,7 @@ export const SettingsPage: React.FC = () => {
                 <Row label="Input/Output Guardrails" value={settings.guardrails.enabled ? 'Enabled' : 'Disabled'} />
                 <Row label="Max Query Length" value={`${settings.guardrails.max_query_length} chars`} />
                 <Row label="Automated Evaluation" value={settings.evaluation.enabled ? 'Enabled' : 'Disabled'} />
-                <Row label="Eval Sample Rate" value={`${Math.round(settings.evaluation.sample_rate * 100)}%`} />
+                <Row label="Evaluated Answers" value={settings.evaluation.enabled ? 'Every answer' : 'None'} />
               </div>
             </div>
 
