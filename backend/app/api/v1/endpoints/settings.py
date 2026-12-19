@@ -3,18 +3,30 @@ Settings and configuration management endpoints.
 """
 from fastapi import APIRouter, HTTPException
 from app.core.config import settings
+from app.services.generation import get_active_provider_name
 
 router = APIRouter(prefix="/settings", tags=["settings"])
+
+_PROVIDER_MODELS = {
+    "openai": lambda: settings.openai_model,
+    "groq": lambda: settings.groq_model,
+    "ollama": lambda: settings.ollama_model,
+    "mock": lambda: "mock",
+}
 
 
 @router.get("")
 async def get_settings():
     """Get current system configuration."""
+    active_provider = get_active_provider_name()
     return {
         "llm": {
-            "model": settings.openai_model,
-            "has_api_key": bool(settings.openai_api_key and settings.openai_api_key != "your_openai_api_key_here"),
-            "mode": "openai" if (settings.openai_api_key and settings.openai_api_key != "your_openai_api_key_here") else "mock",
+            "model": _PROVIDER_MODELS[active_provider](),
+            "has_api_key": bool(
+                (settings.openai_api_key and settings.openai_api_key != "your_openai_api_key_here")
+                or settings.groq_api_key
+            ),
+            "mode": active_provider,
         },
         "embeddings": {
             "use_local": settings.use_local_embeddings,

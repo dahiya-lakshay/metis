@@ -83,12 +83,21 @@ export const SettingsPage: React.FC = () => {
                   <Cpu />
                   <span>Model &amp; Embeddings</span>
                 </div>
-                <StatusBadge status={settings.llm.mode === 'openai' ? 'indexed' : 'warn'} />
+                <StatusBadge status={settings.llm.mode === 'mock' ? 'warn' : 'indexed'} />
               </div>
               <div className="card-body" style={{ paddingTop: 6, paddingBottom: 6 }}>
                 <Row label="Generation Mode" value={settings.llm.mode.toUpperCase()} />
                 <Row label="LLM Model" value={settings.llm.model} />
-                <Row label="API Key Configured" value={settings.llm.has_api_key ? 'Yes' : 'No (Mock fallback)'} />
+                <Row
+                  label="API Key Configured"
+                  value={
+                    settings.llm.has_api_key
+                      ? 'Yes'
+                      : settings.llm.mode === 'ollama'
+                      ? 'No (local Ollama)'
+                      : 'No (demo mode)'
+                  }
+                />
                 <Row label="Local Embeddings" value={settings.embeddings.use_local ? 'Enabled' : 'Disabled'} />
                 <Row label="Embedding Model" value={settings.embeddings.model} />
               </div>
