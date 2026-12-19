@@ -234,9 +234,11 @@ Both halves run on free tiers with no paid services:
 
 The models run on ONNX Runtime rather than PyTorch, which is what lets the API fit the free
 instance: measured in the built image under a 512 MB / 0.1 CPU limit, it uses 236 MiB idle and
-453 MiB at peak while indexing and answering. Free instances sleep after 15 minutes idle, so the
-first request after a pause waits for a cold start, and they have no persistent disk, so
-documents and history reset on restart.
+453 MiB at peak while indexing and answering. The Blueprint also caps uploads at 10 MB and
+600 chunks per document (about 12 minutes of indexing at 0.1 CPU), and indexing runs off the
+event loop, so the API keeps answering while a document is processed. Free instances sleep after
+15 minutes idle, so the first request after a pause waits for a cold start, and they have no
+persistent disk, so documents and history reset on restart.
 
 ## Repository layout
 

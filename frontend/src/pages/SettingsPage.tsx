@@ -145,6 +145,14 @@ export const SettingsPage: React.FC = () => {
                 <Row label="Upload Directory" value={settings.storage.upload_dir} />
                 <Row label="Chroma Persist Dir" value={settings.storage.chroma_persist_dir} />
                 <Row label="Max File Size" value={`${settings.storage.max_file_size_mb} MB`} />
+                <Row
+                  label="Max Document Length"
+                  value={
+                    settings.storage.max_chunks_per_document > 0
+                      ? `${settings.storage.max_chunks_per_document} chunks`
+                      : 'No limit'
+                  }
+                />
                 <Row label="Supported Formats" value={settings.supported_formats.join(', ').toUpperCase()} />
               </div>
             </div>

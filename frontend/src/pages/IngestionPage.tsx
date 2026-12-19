@@ -3,6 +3,7 @@ import { UploadCloud, RefreshCw, CheckCircle2, AlertCircle, File } from 'lucide-
 import {
   fetchDocuments,
   fetchIngestionStatus,
+  fetchSettings,
   reprocessDocument,
   uploadMultipleDocuments,
 } from '../services/api';
@@ -26,6 +27,14 @@ export const IngestionPage: React.FC = () => {
   const [uploading, setUploading] = useState(false);
   const [jobs, setJobs] = useState<ActiveJob[]>([]);
   const [history, setHistory] = useState<DocumentRecord[]>([]);
+  // The server's per-file limit; null until known, and then simply not shown.
+  const [maxFileSizeMb, setMaxFileSizeMb] = useState<number | null>(null);
+
+  useEffect(() => {
+    fetchSettings()
+      .then((s) => setMaxFileSizeMb(s.storage.max_file_size_mb))
+      .catch(() => setMaxFileSizeMb(null));
+  }, []);
 
   const loadHistory = useCallback(async () => {
     try {
@@ -85,15 +94,22 @@ export const IngestionPage: React.FC = () => {
     setUploading(true);
     try {
       const results = await uploadMultipleDocuments(files);
-      const newJobs: ActiveJob[] = results.map((r) => ({
-        id: r.id,
+      const batchKey = Date.now();
+      const newJobs: ActiveJob[] = results.map((r, i) => ({
+        // Rejected files have no document id; give them a local key.
+        id: r.id ?? `rejected-${batchKey}-${i}`,
         filename: r.filename,
         status: r.status,
         progress: r.status === 'failed' ? 0 : 0.1,
-        message: r.message,
+        message: r.message ?? '',
+        error: r.error ?? null,
       }));
       setJobs((prev) => [...newJobs, ...prev]);
-      addToast(`Queued ${results.length} file(s) for ingestion`, 'success');
+
+      const rejected = results.filter((r) => !r.id);
+      const queued = results.length - rejected.length;
+      if (queued > 0) addToast(`Queued ${queued} file(s) for ingestion`, 'success');
+      rejected.forEach((r) => addToast(`${r.filename}: ${r.error ?? 'rejected'}`, 'error'));
       loadHistory();
     } catch (err) {
       addToast(err instanceof Error ? err.message : 'Upload failed', 'error');
@@ -165,7 +181,13 @@ export const IngestionPage: React.FC = () => {
             {uploading ? 'Uploading files...' : 'Drop documents here or click to browse'}
           </div>
           <div style={{ fontSize: 13, color: 'var(--color-text-tertiary)' }}>
-            Supports <span className="font-mono">PDF, DOCX, DOC, TXT, MD</span> · Overlapping chunking + local or OpenAI embeddings
+            Supports <span className="font-mono">PDF, DOCX, DOC, TXT, MD</span>
+            {maxFileSizeMb !== null && (
+              <>
+                {' '}· up to <span className="font-mono">{maxFileSizeMb} MB</span> per file
+              </>
+            )}
+            {' '}· Overlapping chunking + local or OpenAI embeddings
           </div>
         </div>
 

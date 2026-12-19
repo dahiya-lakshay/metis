@@ -18,6 +18,12 @@ services:
         value: "false"
       - key: ANONYMIZED_TELEMETRY
         value: "False"
+      # Bound the work one upload can cause on a 0.1 CPU instance: about
+      # 12 minutes of indexing for the longest accepted document.
+      - key: MAX_FILE_SIZE_MB
+        value: "10"
+      - key: MAX_CHUNKS_PER_DOCUMENT
+        value: "600"
       # Entered in the Render dashboard when the Blueprint is created; never committed.
       - key: GROQ_API_KEY
         sync: false

@@ -21,6 +21,7 @@ os.environ.update({
     "OPENAI_API_KEY": "",
     "GROQ_API_KEY": "",
     "ENABLE_OLLAMA": "false",
+    "MAX_CHUNKS_PER_DOCUMENT": "0",
 })
 
 

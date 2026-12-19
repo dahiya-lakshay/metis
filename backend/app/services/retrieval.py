@@ -7,6 +7,7 @@ Hybrid retrieval service:
 """
 import time
 import math
+import threading
 from typing import List, Dict, Any, Tuple, Optional
 
 from app.core.config import settings
@@ -48,19 +49,23 @@ def reciprocal_rank_fusion(
 
 RERANKER_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
 _reranker_model = None
+_reranker_lock = threading.Lock()
 
 
 def get_reranker():
     global _reranker_model
     if _reranker_model is None:
-        try:
-            # ONNX export of cross-encoder/ms-marco-MiniLM-L-6-v2; same logits.
-            from fastembed.rerank.cross_encoder import TextCrossEncoder
-            _reranker_model = TextCrossEncoder(RERANKER_MODEL)
-            logger.info("Cross-encoder reranker loaded")
-        except Exception as e:
-            logger.warning(f"Cross-encoder not available: {e}. Skipping reranking.")
-            _reranker_model = None
+        # Requests call this from worker threads; load only once.
+        with _reranker_lock:
+            if _reranker_model is None:
+                try:
+                    # ONNX export of cross-encoder/ms-marco-MiniLM-L-6-v2; same logits.
+                    from fastembed.rerank.cross_encoder import TextCrossEncoder
+                    _reranker_model = TextCrossEncoder(RERANKER_MODEL)
+                    logger.info("Cross-encoder reranker loaded")
+                except Exception as e:
+                    logger.warning(f"Cross-encoder not available: {e}. Skipping reranking.")
+                    _reranker_model = None
     return _reranker_model
 
 

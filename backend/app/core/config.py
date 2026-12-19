@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     # Storage
     upload_dir: str = "./data/uploads"
     max_file_size_mb: int = 50
+    # Longest document accepted, in chunks; 0 means no limit. Indexing time
+    # scales with text length, not file size, so this is what bounds the work
+    # a single upload can cause on a small instance.
+    max_chunks_per_document: int = 0
 
     # Chunking
     chunk_size: int = 512
