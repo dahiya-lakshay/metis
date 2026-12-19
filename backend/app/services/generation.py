@@ -113,8 +113,8 @@ def mock_stream_response(query: str, chunks: List[Dict[str, Any]]):
         response = (
             f"Based on the indexed documents, I found {len(chunks)} relevant passage(s) "
             f"from {len(doc_names)} source(s) {per_chunk_refs}.\n\n"
-            f"**Note:** This is a demonstration response. Configure an OpenAI API key in the "
-            f"backend `.env` file to enable full AI-generated answers.\n\n"
+            f"**Note:** This is a demonstration response. Set `GROQ_API_KEY` or `OPENAI_API_KEY` "
+            f"in the backend environment to enable full AI-generated answers.\n\n"
             f"The retrieved context covers topics relevant to your query: **\"{query}\"**\n\n"
             f"The top result excerpt [1]:\n> {chunks[0]['text'][:300]}..."
         )
