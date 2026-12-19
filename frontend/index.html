@@ -7,6 +7,16 @@
     <meta name="description" content="METIS — Enterprise Knowledge Intelligence Platform. AI-powered document retrieval with citation grounding and verifiable answers." />
     <meta name="theme-color" content="#070708" />
     <title>METIS — Enterprise Knowledge Intelligence</title>
+    <script>
+      (function () {
+        var stored = localStorage.getItem('metis-theme');
+        var theme = stored === 'dark' || stored === 'light'
+          ? stored
+          : (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        document.documentElement.setAttribute('data-theme', theme);
+        document.documentElement.style.colorScheme = theme;
+      })();
+    </script>
     <!-- Google Fonts: Playfair Display (serif) + Inter (sans) + JetBrains Mono (code) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />

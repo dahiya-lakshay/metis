@@ -6,7 +6,6 @@ import {
   UploadCloud,
   Database,
   Activity,
-  FileText,
 } from 'lucide-react';
 import {
   fetchConversations,
@@ -182,7 +181,7 @@ export const OverviewPage: React.FC = () => {
               </div>
             ) : docs.length === 0 ? (
               <div className="card-body" style={{ textAlign: 'center', padding: '40px 24px' }}>
-                <FileText size={24} style={{ margin: '0 auto 10px', color: 'var(--color-text-tertiary)' }} />
+                <span className="pixel-diamond" aria-hidden="true" />
                 <div style={{ fontSize: 14, color: 'var(--color-text-secondary)', marginBottom: 14 }}>
                   No documents indexed yet.
                 </div>
@@ -262,7 +261,7 @@ export const OverviewPage: React.FC = () => {
               </div>
             ) : convs.length === 0 ? (
               <div className="card-body" style={{ textAlign: 'center', padding: '40px 24px' }}>
-                <MessageSquare size={24} style={{ margin: '0 auto 10px', color: 'var(--color-text-tertiary)' }} />
+                <span className="pixel-diamond" aria-hidden="true" />
                 <div style={{ fontSize: 14, color: 'var(--color-text-secondary)', marginBottom: 14 }}>
                   No conversations started yet.
                 </div>
