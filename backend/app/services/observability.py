@@ -254,15 +254,22 @@ def get_system_health() -> Dict[str, Any]:
         overall = "degraded"
 
     # LLM
-    if settings.openai_api_key and settings.openai_api_key != "your_openai_api_key_here":
+    from app.services.generation import _select_provider
+    provider = _select_provider()
+    if provider is not None and provider.strict:
         components["llm"] = {
             "status": "healthy",
-            "message": f"OpenAI configured: {settings.openai_model}",
+            "message": f"{provider.provider} configured: {provider.model}",
+        }
+    elif provider is not None:
+        components["llm"] = {
+            "status": "degraded",
+            "message": f"No API key set — trying local {provider.provider} ({provider.model}), mock responses if unreachable",
         }
     else:
         components["llm"] = {
             "status": "degraded",
-            "message": "No OpenAI API key configured — using mock responses",
+            "message": "No LLM provider configured — using mock responses",
         }
         if overall == "healthy":
             overall = "degraded"
