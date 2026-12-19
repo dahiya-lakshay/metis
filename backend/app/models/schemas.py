@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import List, Optional, Dict, Any
 from datetime import datetime
 from enum import Enum
@@ -27,8 +27,7 @@ class DocumentResponse(BaseModel):
     indexed_timestamp: Optional[datetime] = None
     metadata: Dict[str, Any] = {}
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class DocumentListResponse(BaseModel):
@@ -160,8 +159,7 @@ class TraceRecord(BaseModel):
     guardrail_triggered: bool
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class EvaluationRecord(BaseModel):
@@ -173,5 +171,4 @@ class EvaluationRecord(BaseModel):
     context_recall: Optional[float]
     created_at: datetime
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)

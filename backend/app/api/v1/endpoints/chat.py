@@ -55,7 +55,7 @@ async def save_messages(
             conversation_id=conversation_id,
             role="assistant",
             content=assistant_response,
-            citations=[c.dict() for c in citations],
+            citations=[c.model_dump() for c in citations],
             metadata_json=metadata,
             created_at=datetime.utcnow(),
             latency_ms=metadata.get("latency_ms"),
@@ -157,7 +157,7 @@ async def query_knowledge_base(request: QueryRequest, background_tasks: Backgrou
         "id": str(uuid.uuid4()),
         "conversation_id": conversation_id,
         "answer": answer,
-        "citations": [c.dict() for c in citations],
+        "citations": [c.model_dump() for c in citations],
         "metadata": {
             "latency_ms": total_ms,
             "model": gen_meta.get("model", "mock"),
@@ -212,7 +212,7 @@ async def stream_query(request: QueryRequest, background_tasks: BackgroundTasks)
         # Send citations first
         citations_data = json.dumps({
             "type": "citations",
-            "citations": [c.dict() for c in citations],
+            "citations": [c.model_dump() for c in citations],
             "conversation_id": conversation_id,
         })
         yield f"data: {citations_data}\n\n"
