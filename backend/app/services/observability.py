@@ -13,6 +13,7 @@ from sqlalchemy import select, func, and_
 
 from app.core.database import RequestTrace, EvaluationResult, DocumentRecord, MessageRecord, ConversationRecord, async_session_maker
 from app.core.logging import logger
+from app.core.config import settings
 
 # Track system start time
 _start_time = time.time()
@@ -111,11 +112,11 @@ async def get_metrics() -> Dict[str, Any]:
         documents_last_7d = docs_7d.scalar() or 0
 
         # Average evaluation metrics
-        avg_faith = await session.execute(select(func.avg(EvaluationResult.faithfulness)))
-        avg_faithfulness = round(avg_faith.scalar() or 0, 4) or None
+        avg_faith_raw = (await session.execute(select(func.avg(EvaluationResult.faithfulness)))).scalar()
+        avg_faithfulness = round(avg_faith_raw, 4) if avg_faith_raw is not None else None
 
-        avg_rel = await session.execute(select(func.avg(EvaluationResult.answer_relevancy)))
-        avg_relevancy = round(avg_rel.scalar() or 0, 4) or None
+        avg_rel_raw = (await session.execute(select(func.avg(EvaluationResult.answer_relevancy)))).scalar()
+        avg_relevancy = round(avg_rel_raw, 4) if avg_rel_raw is not None else None
 
         return {
             "total_documents": total_docs,
@@ -251,10 +252,7 @@ def get_system_health() -> Dict[str, Any]:
             "message": f"Embedding model unavailable: {e}",
         }
         overall = "degraded"
-    
-    # Import settings here to avoid circular import
-    from app.core.config import settings
-    
+
     # LLM
     if settings.openai_api_key and settings.openai_api_key != "your_openai_api_key_here":
         components["llm"] = {
