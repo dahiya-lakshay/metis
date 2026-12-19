@@ -12,7 +12,7 @@
 
 </div>
 
-![METIS assistant answering from indexed documents, with two verified sources](docs/screenshots/assistant.png)
+![METIS assistant answering from indexed documents, with every statement cited to one of two sources](docs/screenshots/assistant.png)
 
 ## Why
 
@@ -100,7 +100,7 @@ The design of each stage, the data model and the full API are documented in
     <td><img src="docs/screenshots/analytics.png" alt="Analytics and evaluation"><br><sub><b>Analytics</b>: evaluation averages, per-request latency and daily query volume.</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/screenshots/observability.png" alt="Observability traces"><br><sub><b>Observability</b>: request traces with retrieval vs. generation latency and token counts.</sub></td>
+    <td><img src="docs/screenshots/observability.png" alt="Observability traces"><br><sub><b>Observability</b>: request traces with the chunks used and retrieval vs. generation latency.</sub></td>
     <td><img src="docs/screenshots/settings.png" alt="Settings"><br><sub><b>Settings</b>: the active runtime configuration, read from the API.</sub></td>
   </tr>
   <tr>
@@ -108,11 +108,11 @@ The design of each stage, the data model and the full API are documented in
   </tr>
 </table>
 
-<sub>All screenshots come from a local instance with this repository's own documentation indexed
-and a local `llama3.2:3b` model answering through Ollama on a laptop CPU. The figures shown are
-real measurements from that session, not mock data. The traces show where the time goes: retrieval
-took 0.2–2.5 s, while CPU-only generation with the local model took 5–30 s. A hosted model such as
-Groq removes most of the generation time.</sub>
+<sub>All screenshots come from a local instance configured like the deployment (Groq
+`openai/gpt-oss-120b`, 10 MB and 600-chunk upload limits), with five sample documents about a
+fictional company indexed and eight questions asked: five answerable from the documents, two they
+cannot answer (declined) and one prompt-injection attempt (rejected). The figures shown are real measurements from that
+session, not mock data: retrieval took about 0.4 s and generation 0.5–1.7 s per question.</sub>
 
 ## Design decisions
 
