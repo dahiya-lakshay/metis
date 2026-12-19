@@ -16,7 +16,9 @@ import type {
   VolumePoint,
 } from '../types';
 
-const API_BASE = '/api/v1';
+// Local dev: left unset, Vite proxies /api to localhost:8000 (see vite.config.ts).
+// Production: set VITE_API_BASE_URL to the deployed backend's URL at build time.
+const API_BASE = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
 const client = axios.create({
   baseURL: API_BASE,
