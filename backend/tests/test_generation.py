@@ -3,9 +3,16 @@
 import asyncio
 from types import SimpleNamespace
 
+import pytest
+
 from app.core.config import settings
 from app.services import generation
-from app.services.generation import _ProviderInfo, _request_options
+from app.services.generation import (
+    CitationStreamNormalizer,
+    _ProviderInfo,
+    _request_options,
+    normalize_citations,
+)
 
 GROQ_URL = "https://api.groq.com/openai/v1"
 
@@ -37,7 +44,13 @@ def test_stream_sends_options_and_yields_only_answer_content(monkeypatch):
 
     class FakeStream:
         def __init__(self):
-            self._chunks = iter([delta(reasoning="thinking..."), delta(content="Grounded "), delta(content="answer [1].")])
+            self._chunks = iter([
+                delta(reasoning="thinking..."),
+                delta(content="Grounded "),
+                delta(content="answer 【"),
+                delta(content="1】."),
+                SimpleNamespace(choices=[]),  # usage-only final chunk
+            ])
 
         def __aiter__(self):
             return self
@@ -66,3 +79,47 @@ def test_stream_sends_options_and_yields_only_answer_content(monkeypatch):
     assert "".join(tokens) == "Grounded answer [1]."
     assert captured["model"] == "openai/gpt-oss-120b"
     assert captured["extra_body"]["reasoning_effort"] == settings.groq_reasoning_effort
+
+
+# ─── Citation marker normalisation ────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("raw, expected", [
+    ("Fusion sums reciprocal ranks【1】.", "Fusion sums reciprocal ranks[1]."),
+    ("See the policy【2†L3-L5】.", "See the policy[2]."),
+    ("Both sources agree【1, 3】.", "Both sources agree[1][3]."),
+    ("Already plain [1] and [2].", "Already plain [1] and [2]."),
+    ("A 【heading】 in brackets is left alone.", "A 【heading】 in brackets is left alone."),
+])
+def test_normalize_citations(raw, expected):
+    assert normalize_citations(raw) == expected
+
+
+def _stream(tokens):
+    normalizer = CitationStreamNormalizer()
+    return "".join(normalizer.feed(t) for t in tokens) + normalizer.flush()
+
+
+def test_stream_normalizer_handles_markers_split_across_tokens():
+    tokens = ["Scores are summed", "【", "1†L", "2-L4", "】", " and re-ranked【2】."]
+    assert _stream(tokens) == "Scores are summed[1] and re-ranked[2]."
+
+
+def test_stream_normalizer_never_holds_back_ordinary_text():
+    normalizer = CitationStreamNormalizer()
+    assert normalizer.feed("Plain text ") == "Plain text "
+    assert normalizer.feed("before a marker【") == "before a marker"
+    assert normalizer.feed("1】 after.") == "[1] after."
+
+
+def test_stream_normalizer_releases_an_unclosed_bracket():
+    long_tail = "x" * 60
+    assert _stream(["Odd 【", long_tail]) == "Odd 【" + long_tail
+    assert _stream(["Ends with 【3"]) == "Ends with 【3"
+
+
+def test_system_prompt_asks_for_markdown_the_ui_can_render():
+    from app.services.generation import SYSTEM_PROMPT
+
+    assert "[1]" in SYSTEM_PROMPT  # the citation form the UI links
+    assert "Do not use LaTeX" in SYSTEM_PROMPT  # the UI renders Markdown without a maths plugin

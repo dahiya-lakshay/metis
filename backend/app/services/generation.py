@@ -5,6 +5,7 @@ LLM generation service with:
 - Citation extraction from context
 - Multi-turn conversation support
 """
+import re
 import time
 import uuid
 from typing import List, Dict, Any, Optional, AsyncIterator
@@ -25,6 +26,7 @@ INSTRUCTIONS:
 4. Be precise, professional, and concise.
 5. Structure longer answers with clear sections when appropriate.
 6. Never fabricate information or citations.
+7. Format the answer in Markdown. Do not use LaTeX: write formulas as plain text or inline code, for example `1 / (k + rank)`.
 
 CONTEXT:
 {context}
@@ -177,6 +179,64 @@ def _build_client(provider: "_ProviderInfo"):
     return AsyncOpenAI(api_key=provider.api_key, base_url=provider.base_url, timeout=timeout, max_retries=0)
 
 
+# ─── Citation markers ─────────────────────────────────────────────────────────
+# The UI and the evaluator recognise citations as [n]. Some models (notably the
+# gpt-oss family) cite with full-width brackets instead: 【1】, 【1†L3-L5】 or
+# 【1, 2】. Normalise those to [1] / [1][2] so every provider produces the same
+# answer text.
+
+_FULLWIDTH_CITATION = re.compile(r"【\s*(\d+(?:\s*[,，、]\s*\d+)*)\s*(?:†[^】]*)?】")
+# A marker longer than this is not a citation; stop holding text back.
+_MAX_MARKER_LEN = 48
+
+
+def normalize_citations(text: str) -> str:
+    """Rewrite full-width citation markers as [n]."""
+    def to_brackets(match: "re.Match[str]") -> str:
+        numbers = re.split(r"\s*[,，、]\s*", match.group(1))
+        return "".join(f"[{n}]" for n in numbers)
+    return _FULLWIDTH_CITATION.sub(to_brackets, text)
+
+
+class CitationStreamNormalizer:
+    """Applies normalize_citations to a token stream.
+
+    A marker can arrive split across tokens ("【1", "†L3】"), so text from an
+    opening 【 is held back until its closing 】 (or until it is clearly not a
+    citation) and then released in normalised form.
+    """
+
+    def __init__(self) -> None:
+        self._pending = ""
+
+    def feed(self, token: str) -> str:
+        self._pending += token
+        out = []
+        while self._pending:
+            start = self._pending.find("【")
+            if start == -1:
+                out.append(self._pending)
+                self._pending = ""
+                break
+            out.append(self._pending[:start])
+            self._pending = self._pending[start:]
+            end = self._pending.find("】")
+            if end == -1:
+                if len(self._pending) > _MAX_MARKER_LEN:
+                    # Not a citation after all: release the bracket and continue.
+                    out.append(self._pending[0])
+                    self._pending = self._pending[1:]
+                    continue
+                break  # wait for more tokens
+            out.append(normalize_citations(self._pending[:end + 1]))
+            self._pending = self._pending[end + 1:]
+        return "".join(out)
+
+    def flush(self) -> str:
+        rest, self._pending = self._pending, ""
+        return normalize_citations(rest)
+
+
 # ─── LLM Completion (OpenAI, Groq, or Ollama — all OpenAI-compatible) ─────────
 
 async def stream_completion(
@@ -207,10 +267,18 @@ async def stream_completion(
             **_request_options(provider),
         )
 
+        normalizer = CitationStreamNormalizer()
         async for chunk in stream:
+            if not chunk.choices:
+                continue
             delta = chunk.choices[0].delta
             if delta.content:
-                yield delta.content
+                text = normalizer.feed(delta.content)
+                if text:
+                    yield text
+        tail = normalizer.flush()
+        if tail:
+            yield tail
 
     except Exception as e:
         if provider.strict:
@@ -255,7 +323,7 @@ async def generate_completion(
             **_request_options(provider),
         )
 
-        answer = response.choices[0].message.content
+        answer = normalize_citations(response.choices[0].message.content or "")
         usage = {
             "input_tokens": response.usage.prompt_tokens if response.usage else None,
             "output_tokens": response.usage.completion_tokens if response.usage else None,
