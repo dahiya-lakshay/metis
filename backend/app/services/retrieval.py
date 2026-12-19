@@ -7,6 +7,7 @@ Hybrid retrieval service:
 """
 import time
 import math
+import threading
 from typing import List, Dict, Any, Tuple, Optional
 
 from app.core.config import settings
@@ -46,19 +47,25 @@ def reciprocal_rank_fusion(
 
 # ─── Cross-Encoder Reranker ────────────────────────────────────────────────────
 
+RERANKER_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
 _reranker_model = None
+_reranker_lock = threading.Lock()
 
 
 def get_reranker():
     global _reranker_model
     if _reranker_model is None:
-        try:
-            from sentence_transformers import CrossEncoder
-            _reranker_model = CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2")
-            logger.info("Cross-encoder reranker loaded")
-        except Exception as e:
-            logger.warning(f"Cross-encoder not available: {e}. Skipping reranking.")
-            _reranker_model = None
+        # Requests call this from worker threads; load only once.
+        with _reranker_lock:
+            if _reranker_model is None:
+                try:
+                    # ONNX export of cross-encoder/ms-marco-MiniLM-L-6-v2; same logits.
+                    from fastembed.rerank.cross_encoder import TextCrossEncoder
+                    _reranker_model = TextCrossEncoder(RERANKER_MODEL)
+                    logger.info("Cross-encoder reranker loaded")
+                except Exception as e:
+                    logger.warning(f"Cross-encoder not available: {e}. Skipping reranking.")
+                    _reranker_model = None
     return _reranker_model
 
 
@@ -74,8 +81,7 @@ def rerank_chunks(
     if reranker is None or not chunks:
         return chunks[:top_k]
 
-    pairs = [(query, chunk["text"]) for chunk in chunks]
-    raw_scores = reranker.predict(pairs).tolist()
+    raw_scores = [float(s) for s in reranker.rerank(query, [chunk["text"] for chunk in chunks])]
     # ms-marco-MiniLM cross-encoders output unbounded logits; normalize to a
     # 0-1 relevance probability so downstream display/eval math is meaningful.
     scores = [1 / (1 + math.exp(-s)) for s in raw_scores]

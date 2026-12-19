@@ -1,34 +1,30 @@
----
-title: METIS Backend
-emoji: 🧠
-colorFrom: gray
-colorTo: gray
-sdk: docker
-app_port: 7860
-pinned: false
----
-
 # METIS Backend
 
-FastAPI RAG backend for METIS — hybrid retrieval, citation grounding, guardrails, and evaluation.
+FastAPI service for METIS: ingestion, hybrid retrieval, grounded generation, guardrails,
+evaluation and observability. See the [project README](../README.md) for the architecture.
 
-## Deploying this to Hugging Face Spaces
+## Running in a container
 
-This folder is a self-contained Docker app. To deploy it as its own Space:
+```bash
+docker build -t metis-api .
+docker run -p 7860:7860 -e GROQ_API_KEY=... metis-api
+```
 
-1. Create a new Space at huggingface.co/new-space — pick **Docker** as the SDK.
-2. Push the contents of this `backend/` folder to the Space's git repo (the Space gives you a git remote on creation):
-   ```bash
-   cd backend
-   git init
-   git remote add space https://huggingface.co/spaces/<your-username>/<your-space-name>
-   git add -A
-   git commit -m "Deploy METIS backend"
-   git push space main
-   ```
-3. In the Space's **Settings → Variables and secrets**, set:
-   - `CORS_ORIGINS` — your deployed frontend's URL (e.g. `https://your-app.vercel.app`)
-   - `GROQ_API_KEY` — a free key from console.groq.com, so the Space actually generates real answers (Ollama is local-only and won't run usefully in this container; Groq is the zero-budget option for a public deployment)
-4. The Space builds and starts automatically. First request after idle may take ~30-50s (free tier sleeps).
+The image runs as an unprivileged user, has the embedding and reranking models baked in, and
+binds to `$PORT` when the host provides one (default `7860`).
 
-**Storage note:** the free tier's filesystem is ephemeral — uploaded documents, chat history, and evaluation metrics reset whenever the Space restarts or redeploys. Fine for a demo; for persistence you'd need a paid persistent-storage upgrade or an external database.
+## Deploying on Render
+
+[`render.yaml`](../render.yaml) at the repository root describes the service:
+
+1. In Render, choose **New → Blueprint** and select this repository.
+2. When prompted, set `GROQ_API_KEY` (a free key from console.groq.com) and `CORS_ORIGINS`
+   (the deployed frontend's origin, e.g. `https://metis.vercel.app`).
+3. Render builds `backend/Dockerfile` and health-checks `/api/v1/health/ping`.
+
+The free instance has 512 MB of memory and 0.1 CPU. Inference runs on ONNX Runtime, which
+keeps the service at about 450 MB at peak. The Blueprint limits uploads to 10 MB
+(`MAX_FILE_SIZE_MB`) and 600 chunks per document (`MAX_CHUNKS_PER_DOCUMENT`), about 12 minutes
+of indexing at that CPU share; longer documents fail with a message asking to split them. Free instances sleep after 15 minutes idle (the
+next request waits for a cold start) and have no persistent disk, so uploaded documents,
+chat history and evaluation metrics reset on restart.

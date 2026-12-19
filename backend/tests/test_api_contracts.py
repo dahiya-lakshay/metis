@@ -103,3 +103,21 @@ def test_health_reports_demo_mode_when_no_provider_is_configured(client):
     llm = client.get("/api/v1/health").json()["components"]["llm"]
     assert llm["status"] == "degraded"
     assert "mock" in llm["message"]
+
+
+def test_multi_upload_returns_per_file_results_including_rejections(client):
+    """Shape relied on by frontend/src/services/api.ts uploadMultipleDocuments."""
+    resp = client.post(
+        "/api/v1/ingest/upload-multiple",
+        files=[
+            ("files", ("notes.txt", io.BytesIO(b"Quarterly planning notes."), "text/plain")),
+            ("files", ("diagram.png", io.BytesIO(b"\x89PNG"), "image/png")),
+        ],
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["total"] == 2
+    accepted, rejected = body["uploads"]
+    assert accepted["filename"] == "notes.txt" and accepted["id"] and accepted["status"] == "uploaded"
+    assert rejected["filename"] == "diagram.png" and rejected["status"] == "failed"
+    assert "id" not in rejected and "Unsupported file type" in rejected["error"]

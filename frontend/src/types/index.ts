@@ -81,11 +81,19 @@ export interface ConversationDetail {
 }
 
 export interface UploadResponse {
-  id: string;
+  /** Absent when the server rejects the file (unsupported type or too large). */
+  id?: string;
   filename: string;
-  file_size: number;
+  file_size?: number;
   status: DocumentStatus;
-  message: string;
+  message?: string;
+  /** Why the file was rejected; set only when status is 'failed'. */
+  error?: string;
+}
+
+export interface UploadMultipleResponse {
+  uploads: UploadResponse[];
+  total: number;
 }
 
 export interface IngestionStatusResponse {
@@ -183,6 +191,8 @@ export interface SystemSettings {
     upload_dir: string;
     chroma_persist_dir: string;
     max_file_size_mb: number;
+    /** 0 means no limit. */
+    max_chunks_per_document: number;
   };
   supported_formats: string[];
 }

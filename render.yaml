@@ -1,0 +1,32 @@
+# Render Blueprint for the METIS API (render.com → New → Blueprint).
+# The frontend is deployed separately on Vercel; see the README.
+services:
+  - type: web
+    name: metis-api
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/v1/health/ping
+    # Redeploy only when the backend changes.
+    buildFilter:
+      paths:
+        - backend/**
+    envVars:
+      - key: ENABLE_OLLAMA
+        value: "false"
+      - key: ANONYMIZED_TELEMETRY
+        value: "False"
+      # Bound the work one upload can cause on a 0.1 CPU instance: about
+      # 12 minutes of indexing for the longest accepted document.
+      - key: MAX_FILE_SIZE_MB
+        value: "10"
+      - key: MAX_CHUNKS_PER_DOCUMENT
+        value: "600"
+      # Entered in the Render dashboard when the Blueprint is created; never committed.
+      - key: GROQ_API_KEY
+        sync: false
+      # The deployed frontend's origin, e.g. https://metis.vercel.app
+      - key: CORS_ORIGINS
+        sync: false

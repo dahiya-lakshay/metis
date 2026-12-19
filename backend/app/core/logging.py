@@ -33,7 +33,7 @@ def setup_logging() -> logging.Logger:
     # Silence noisy libraries
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("chromadb").setLevel(logging.WARNING)
-    logging.getLogger("sentence_transformers").setLevel(logging.WARNING)
+    logging.getLogger("fastembed").setLevel(logging.WARNING)
 
     return logging.getLogger("metis")
 
