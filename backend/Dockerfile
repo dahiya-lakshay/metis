@@ -9,6 +9,8 @@ ENV HOME=/home/user \
     HF_HOME=/home/user/.cache/huggingface
 
 WORKDIR /home/user/app
+# WORKDIR is created as root; hand the app and data directories to the runtime user.
+RUN mkdir -p data/chroma data/uploads && chown -R user:user /home/user/app
 
 COPY --chown=user requirements.txt .
 
@@ -25,8 +27,6 @@ RUN python -c "from sentence_transformers import SentenceTransformer, CrossEncod
 SentenceTransformer('all-MiniLM-L6-v2'); CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2')"
 
 COPY --chown=user . .
-
-RUN mkdir -p data/chroma data/uploads
 
 # Hugging Face Spaces' Docker SDK expects the app on port 7860.
 EXPOSE 7860
