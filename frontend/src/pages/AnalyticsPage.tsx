@@ -178,8 +178,8 @@ export const AnalyticsPage: React.FC = () => {
                     />
                     <Area
                       type="monotone"
-                      dataKey="avg_latency_ms"
-                      name="Avg Latency (ms)"
+                      dataKey="latency_ms"
+                      name="Latency (ms)"
                       stroke={chartInk.line}
                       strokeWidth={1.75}
                       fill="url(#monoGrad)"
