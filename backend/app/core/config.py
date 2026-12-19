@@ -1,0 +1,67 @@
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from typing import List
+
+
+class Settings(BaseSettings):
+    # LLM
+    openai_api_key: str = ""
+    openai_model: str = "gpt-4o-mini"
+    openai_embedding_model: str = "text-embedding-3-small"
+
+    # Groq (free-tier, OpenAI-compatible hosted inference)
+    groq_api_key: str = ""
+    groq_model: str = "llama-3.3-70b-versatile"
+
+    # Ollama (free, local inference — opportunistic fallback when no keys are set)
+    enable_ollama: bool = True
+    ollama_base_url: str = "http://localhost:11434/v1"
+    ollama_model: str = "llama3.2:3b"
+
+    # Embeddings
+    use_local_embeddings: bool = True
+    local_embedding_model: str = "all-MiniLM-L6-v2"
+
+    # Metadata database (SQLAlchemy async URL)
+    database_url: str = "sqlite+aiosqlite:///./data/metis.db"
+
+    # ChromaDB
+    chroma_persist_dir: str = "./data/chroma"
+    chroma_collection_name: str = "metis_knowledge"
+
+    # Storage
+    upload_dir: str = "./data/uploads"
+    max_file_size_mb: int = 50
+
+    # Chunking
+    chunk_size: int = 512
+    chunk_overlap: int = 50
+
+    # Retrieval
+    top_k_retrieval: int = 20
+    top_k_rerank: int = 5
+    similarity_threshold: float = 0.3
+
+    # Server
+    api_host: str = "0.0.0.0"
+    api_port: int = 8000
+    cors_origins: str = "http://localhost:5173,http://localhost:3000"
+
+    # Evaluation
+    enable_evaluation: bool = True
+
+    # Guardrails
+    enable_guardrails: bool = True
+    max_query_length: int = 2000
+
+    # Observability
+    log_level: str = "INFO"
+
+    @property
+    def cors_origins_list(self) -> List[str]:
+        return [origin.strip() for origin in self.cors_origins.split(",")]
+
+    # extra="ignore": keys left in an older .env must not stop the server from starting.
+    model_config = SettingsConfigDict(env_file=".env", case_sensitive=False, extra="ignore")
+
+
+settings = Settings()
