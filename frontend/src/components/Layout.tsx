@@ -11,8 +11,11 @@ import {
   Menu,
   X,
   Plus,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { fetchHealth } from '../services/api';
+import { useTheme } from '../contexts/ThemeContext';
 import type { SystemHealth } from '../types';
 
 const ROUTE_TITLES: Record<string, { section: string; title: string }> = {
@@ -28,6 +31,7 @@ const ROUTE_TITLES: Record<string, { section: string; title: string }> = {
 export const Layout: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
+  const { theme, toggleTheme } = useTheme();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [healthError, setHealthError] = useState(false);
@@ -80,9 +84,7 @@ export const Layout: React.FC = () => {
         <div className="sidebar-brand" style={{ justifyContent: 'space-between' }}>
           <NavLink to="/" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <div className="sidebar-brand-icon" aria-hidden="true">
-              <svg width="14" height="14" viewBox="0 0 16 16" fill="none">
-                <path d="M2 13V3L8 9L14 3V13" stroke="currentColor" strokeWidth="2" strokeLinecap="square" />
-              </svg>
+              <span className="pixel-m" />
             </div>
             <div>
               <div className="sidebar-brand-name">METIS</div>
@@ -160,6 +162,7 @@ export const Layout: React.FC = () => {
               alignItems: 'center',
               justifyContent: 'space-between',
               fontSize: 12,
+              marginBottom: 10,
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -167,7 +170,7 @@ export const Layout: React.FC = () => {
                 style={{
                   width: 7,
                   height: 7,
-                  borderRadius: '50%',
+                  borderRadius: 0,
                   background: health ? statusColor : 'var(--color-text-tertiary)',
                 }}
               />
@@ -179,6 +182,16 @@ export const Layout: React.FC = () => {
               {health?.version ? `v${health.version}` : 'v1.0'}
             </span>
           </div>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm theme-toggle"
+            onClick={toggleTheme}
+            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
+            style={{ width: '100%', justifyContent: 'flex-start', gap: 10 }}
+          >
+            {theme === 'dark' ? <Moon size={14} /> : <Sun size={14} />}
+            <span>{theme === 'dark' ? 'Dark mode' : 'Light mode'}</span>
+          </button>
         </div>
       </aside>
 

@@ -16,9 +16,14 @@ import {
   fetchMetrics,
   fetchVolumeTimeseries,
 } from '../services/api';
+import { useTheme } from '../contexts/ThemeContext';
 import type { LatencyPoint, MetricsResponse, VolumePoint } from '../types';
 
 export const AnalyticsPage: React.FC = () => {
+  const { theme } = useTheme();
+  const chartInk = theme === 'dark'
+    ? { line: '#f5f5f5', grid: '#1e1e24', axis: '#6f6f78', tooltipBg: '#121215', tooltipBorder: '#2e2e36' }
+    : { line: '#111113', grid: '#e4e4e7', axis: '#8b8b93', tooltipBg: '#ffffff', tooltipBorder: '#d4d4d8' };
   const [metrics, setMetrics] = useState<MetricsResponse | null>(null);
   const [latency, setLatency] = useState<LatencyPoint[]>([]);
   const [volume, setVolume] = useState<VolumePoint[]>([]);
@@ -131,12 +136,14 @@ export const AnalyticsPage: React.FC = () => {
                   style={{
                     height: '100%',
                     display: 'flex',
+                    flexDirection: 'column',
                     alignItems: 'center',
                     justifyContent: 'center',
                     color: 'var(--color-text-tertiary)',
                     fontSize: 13,
                   }}
                 >
+                  <span className="pixel-diamond" aria-hidden="true" />
                   No latency samples recorded for this window yet.
                 </div>
               ) : (
@@ -144,26 +151,26 @@ export const AnalyticsPage: React.FC = () => {
                   <AreaChart data={latency} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
                     <defs>
                       <linearGradient id="monoGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#f5f5f5" stopOpacity={0.22} />
-                        <stop offset="95%" stopColor="#f5f5f5" stopOpacity={0} />
+                        <stop offset="5%" stopColor={chartInk.line} stopOpacity={0.22} />
+                        <stop offset="95%" stopColor={chartInk.line} stopOpacity={0} />
                       </linearGradient>
                     </defs>
-                    <CartesianGrid stroke="#1e1e24" strokeDasharray="3 3" vertical={false} />
+                    <CartesianGrid stroke={chartInk.grid} strokeDasharray="3 3" vertical={false} />
                     <XAxis
                       dataKey="timestamp"
-                      stroke="#6f6f78"
+                      stroke={chartInk.axis}
                       tick={{ fontSize: 11, fontFamily: 'JetBrains Mono' }}
                       tickFormatter={(v) => String(v).slice(11, 16) || String(v)}
                     />
                     <YAxis
-                      stroke="#6f6f78"
+                      stroke={chartInk.axis}
                       tick={{ fontSize: 11, fontFamily: 'JetBrains Mono' }}
                       unit="ms"
                     />
                     <Tooltip
                       contentStyle={{
-                        background: '#121215',
-                        border: '1px solid #2e2e36',
+                        background: chartInk.tooltipBg,
+                        border: `1px solid ${chartInk.tooltipBorder}`,
                         borderRadius: 6,
                         fontSize: 12,
                         fontFamily: 'JetBrains Mono',
@@ -173,7 +180,7 @@ export const AnalyticsPage: React.FC = () => {
                       type="monotone"
                       dataKey="avg_latency_ms"
                       name="Avg Latency (ms)"
-                      stroke="#f5f5f5"
+                      stroke={chartInk.line}
                       strokeWidth={1.75}
                       fill="url(#monoGrad)"
                     />
@@ -209,38 +216,40 @@ export const AnalyticsPage: React.FC = () => {
                   style={{
                     height: '100%',
                     display: 'flex',
+                    flexDirection: 'column',
                     alignItems: 'center',
                     justifyContent: 'center',
                     color: 'var(--color-text-tertiary)',
                     fontSize: 13,
                   }}
                 >
+                  <span className="pixel-diamond" aria-hidden="true" />
                   No query volume recorded for this window yet.
                 </div>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={volume} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-                    <CartesianGrid stroke="#1e1e24" strokeDasharray="3 3" vertical={false} />
+                    <CartesianGrid stroke={chartInk.grid} strokeDasharray="3 3" vertical={false} />
                     <XAxis
                       dataKey="date"
-                      stroke="#6f6f78"
+                      stroke={chartInk.axis}
                       tick={{ fontSize: 11, fontFamily: 'JetBrains Mono' }}
                     />
                     <YAxis
-                      stroke="#6f6f78"
+                      stroke={chartInk.axis}
                       tick={{ fontSize: 11, fontFamily: 'JetBrains Mono' }}
                       allowDecimals={false}
                     />
                     <Tooltip
                       contentStyle={{
-                        background: '#121215',
-                        border: '1px solid #2e2e36',
+                        background: chartInk.tooltipBg,
+                        border: `1px solid ${chartInk.tooltipBorder}`,
                         borderRadius: 6,
                         fontSize: 12,
                         fontFamily: 'JetBrains Mono',
                       }}
                     />
-                    <Bar dataKey="count" name="Queries" fill="#f5f5f5" radius={[3, 3, 0, 0]} />
+                    <Bar dataKey="count" name="Queries" fill={chartInk.line} radius={[3, 3, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               )}
