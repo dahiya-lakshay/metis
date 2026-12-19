@@ -31,6 +31,11 @@ SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".doc", ".txt", ".md", ".markdown"}
 MAX_FILE_SIZE = settings.max_file_size_mb * 1024 * 1024
 
 
+def _too_large(file: UploadFile) -> bool:
+    """Size check from the spooled upload, before its bytes are read into memory."""
+    return file.size is not None and file.size > MAX_FILE_SIZE
+
+
 @router.post("/upload")
 async def upload_document(
     background_tasks: BackgroundTasks,
@@ -45,7 +50,12 @@ async def upload_document(
             detail=f"Unsupported file type '{file_ext}'. Supported: {', '.join(SUPPORTED_EXTENSIONS)}"
         )
 
-    # Read file content (validate size)
+    # Check the size before reading the file into memory.
+    if _too_large(file):
+        raise HTTPException(
+            status_code=413,
+            detail=f"File too large. Maximum size: {settings.max_file_size_mb}MB"
+        )
     content = await file.read()
     if len(content) > MAX_FILE_SIZE:
         raise HTTPException(
@@ -117,8 +127,8 @@ async def upload_multiple_documents(
             })
             continue
 
-        content = await file.read()
-        if len(content) > MAX_FILE_SIZE:
+        content = None if _too_large(file) else await file.read()
+        if content is None or len(content) > MAX_FILE_SIZE:
             results.append({
                 "filename": file.filename,
                 "status": "failed",

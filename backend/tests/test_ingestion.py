@@ -65,6 +65,72 @@ def test_upload_over_the_size_limit_is_rejected(client, monkeypatch):
     assert "too large" in resp.json()["detail"].lower()
 
 
+def test_oversized_upload_is_rejected_without_reading_it(client, monkeypatch):
+    """The declared size is checked first, so an oversized file never has its
+    bytes loaded into memory."""
+    from fastapi import UploadFile
+
+    from app.api.v1.endpoints import ingest
+
+    monkeypatch.setattr(ingest, "MAX_FILE_SIZE", 1024)
+    reads = []
+    original_read = UploadFile.read
+
+    async def counting_read(self, *args, **kwargs):
+        reads.append(self.filename)
+        return await original_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(UploadFile, "read", counting_read)
+    resp = client.post(
+        "/api/v1/ingest/upload-multiple",
+        files=[("files", ("big.txt", io.BytesIO(b"x" * 4096), "text/plain"))],
+    )
+    assert resp.status_code == 200
+    assert resp.json()["uploads"][0]["status"] == "failed"
+    assert "big.txt" not in reads
+
+
+def test_inference_runs_one_at_a_time(monkeypatch):
+    """Embedding and reranking share one lock, so their memory peaks never overlap."""
+    import threading
+
+    from app.services import ingestion, retrieval
+
+    active, peak, lock = [0], [0], threading.Lock()
+
+    class SlowModel:
+        def _work(self, n):
+            with lock:
+                active[0] += 1
+                peak[0] = max(peak[0], active[0])
+            time.sleep(0.05)
+            with lock:
+                active[0] -= 1
+            return n
+
+        def embed(self, texts, batch_size=None):
+            self._work(len(texts))
+            return [__import__("numpy").zeros(384) for _ in texts]
+
+        def rerank(self, query, docs, batch_size=None):
+            self._work(len(docs))
+            return [0.0 for _ in docs]
+
+    model = SlowModel()
+    monkeypatch.setattr(ingestion, "get_embedding_model", lambda: model)
+    monkeypatch.setattr(retrieval, "get_reranker", lambda: model)
+    monkeypatch.setattr(ingestion.settings, "use_local_embeddings", True)
+
+    chunks = [{"text": "a"}, {"text": "b"}]
+    threads = [threading.Thread(target=ingestion.embed_texts, args=(["x"] * 4,)) for _ in range(3)]
+    threads += [threading.Thread(target=retrieval.rerank_chunks, args=("q", [dict(c) for c in chunks])) for _ in range(3)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert peak[0] == 1
+
+
 def test_event_loop_keeps_serving_while_a_document_is_indexed(tmp_path, monkeypatch):
     """Embedding runs in a worker thread: other coroutines (requests, health
     checks) must not stall while a slow batch is being embedded."""

@@ -13,7 +13,7 @@ from typing import List, Dict, Any, Tuple, Optional
 from app.core.config import settings
 from app.core.database import get_chroma_collection
 from app.core.logging import logger
-from app.services.ingestion import embed_texts
+from app.services.ingestion import embed_texts, inference_lock
 
 
 # ─── BM25 Sparse Search ───────────────────────────────────────────────────────
@@ -70,7 +70,7 @@ def get_reranker():
                 try:
                     # ONNX export of cross-encoder/ms-marco-MiniLM-L-6-v2; same logits.
                     from fastembed.rerank.cross_encoder import TextCrossEncoder
-                    _reranker_model = TextCrossEncoder(RERANKER_MODEL)
+                    _reranker_model = TextCrossEncoder(RERANKER_MODEL, threads=settings.inference_threads or None)
                     logger.info("Cross-encoder reranker loaded")
                 except Exception as e:
                     logger.warning(f"Cross-encoder not available: {e}. Skipping reranking.")
@@ -90,7 +90,11 @@ def rerank_chunks(
     if reranker is None or not chunks:
         return chunks[:top_k]
 
-    raw_scores = [float(s) for s in reranker.rerank(query, [chunk["text"] for chunk in chunks])]
+    with inference_lock:
+        raw_scores = [
+            float(s)
+            for s in reranker.rerank(query, [chunk["text"] for chunk in chunks], batch_size=settings.inference_batch_size)
+        ]
     # ms-marco-MiniLM cross-encoders output unbounded logits; normalize to a
     # 0-1 relevance probability so downstream display/eval math is meaningful.
     scores = [1 / (1 + math.exp(-s)) for s in raw_scores]
