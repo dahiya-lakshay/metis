@@ -200,7 +200,7 @@ Every backend setting is an environment variable, documented in
 | `DATABASE_URL` | SQLAlchemy URL for metadata | `sqlite+aiosqlite:///./data/metis.db` |
 | `CHROMA_PERSIST_DIR`, `UPLOAD_DIR` | Vector store and upload locations | `./data/chroma`, `./data/uploads` |
 | `TOP_K_RETRIEVAL`, `TOP_K_RERANK` | Candidates fetched / passages kept | `20`, `5` |
-| `CHUNK_SIZE`, `CHUNK_OVERLAP` | Chunk window and overlap, in tokens | `512`, `50` |
+| `CHUNK_SIZE`, `CHUNK_OVERLAP` | Chunk window and overlap, in embedding-model tokens | `230`, `40` |
 | `CORS_ORIGINS` | Allowed frontend origins | `http://localhost:5173,…` |
 
 The frontend reads `VITE_API_BASE_URL` at build time; leave it unset for local development.

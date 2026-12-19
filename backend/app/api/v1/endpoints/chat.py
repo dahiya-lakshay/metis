@@ -2,6 +2,7 @@
 Chat / RAG query endpoint with streaming SSE support.
 """
 import asyncio
+import re
 import uuid
 import json
 import time
@@ -13,7 +14,7 @@ from sqlalchemy import select, update
 
 from app.core.database import ConversationRecord, MessageRecord, async_session_maker
 from app.models.schemas import QueryRequest, FeedbackRequest
-from app.services.retrieval import retrieve_chunks
+from app.services.retrieval import retrieve_for_conversation
 from app.services.generation import generate_completion, stream_completion, build_context_and_citations, get_active_provider_name
 from app.services.guardrails import check_input_guardrails, check_output_guardrails
 from app.services.observability import log_request_trace
@@ -33,6 +34,26 @@ async def get_conversation_history(conversation_id: str, limit: int = 6):
         )
         messages = result.scalars().all()
         return [{"role": m.role, "content": m.content} for m in reversed(messages)]
+
+
+_CITATION_MARKER = re.compile(r"\[\d+\]")
+
+
+def _previous_question(history) -> str | None:
+    """Context for a follow-up: the most recent earlier user question whose
+    answer cited sources (the last question that found something), or else the
+    most recent earlier user question. A chain of vague follow-ups therefore
+    keeps pointing at the topic that was actually answered."""
+    latest = None
+    for i in range(len(history) - 1, -1, -1):
+        message = history[i]
+        if message["role"] != "user" or not message["content"]:
+            continue
+        latest = latest or message["content"]
+        reply = history[i + 1] if i + 1 < len(history) else None
+        if reply and reply["role"] == "assistant" and _CITATION_MARKER.search(reply["content"] or ""):
+            return message["content"]
+    return latest
 
 
 async def save_messages(
@@ -110,16 +131,16 @@ async def query_knowledge_base(request: QueryRequest, background_tasks: Backgrou
             session.add(conv)
             await session.commit()
 
+    # Conversation history (also gives follow-up questions their context)
+    history = await get_conversation_history(conversation_id)
+
     # Retrieve
     retrieval_start = time.time()
     # Embedding and reranking are CPU-bound: run them off the event loop.
     chunks, retrieval_timings = await asyncio.to_thread(
-        retrieve_chunks, request.query, top_k_rerank=request.top_k
+        retrieve_for_conversation, request.query, _previous_question(history), top_k_rerank=request.top_k
     )
     latency_retrieval_ms = round((time.time() - retrieval_start) * 1000, 2)
-
-    # Conversation history
-    history = await get_conversation_history(conversation_id)
 
     # Generate
     gen_start = time.time()
@@ -200,18 +221,18 @@ async def stream_query(request: QueryRequest, background_tasks: BackgroundTasks)
             session.add(conv)
             await session.commit()
 
+    # History (also gives follow-up questions their context)
+    history = await get_conversation_history(conversation_id)
+
     # Retrieve
     # Embedding and reranking are CPU-bound: run them off the event loop.
     chunks, retrieval_timings = await asyncio.to_thread(
-        retrieve_chunks, request.query, top_k_rerank=request.top_k
+        retrieve_for_conversation, request.query, _previous_question(history), top_k_rerank=request.top_k
     )
     latency_retrieval_ms = round((time.time() - total_start) * 1000, 2)
 
     # Build citations from chunks
     _, citations = build_context_and_citations(chunks)
-
-    # History
-    history = await get_conversation_history(conversation_id)
 
     async def event_generator():
         full_response = []
