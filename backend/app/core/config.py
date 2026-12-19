@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     use_local_embeddings: bool = True
     local_embedding_model: str = "all-MiniLM-L6-v2"
 
+    # Metadata database (SQLAlchemy async URL)
+    database_url: str = "sqlite+aiosqlite:///./data/metis.db"
+
     # ChromaDB
     chroma_persist_dir: str = "./data/chroma"
     chroma_collection_name: str = "metis_knowledge"

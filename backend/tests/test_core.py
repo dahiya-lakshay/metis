@@ -1,20 +1,13 @@
 import io
 import time
 
-from fastapi.testclient import TestClient
-from app.main import app
-from app.core.config import settings
 from app.services.guardrails import check_input_guardrails, detect_pii
 
-# Tests assert deterministic mock-response behavior (e.g. no doubled spaces) —
-# force the mock path regardless of whether Ollama happens to be running
-# locally, so the suite stays fast and doesn't depend on machine state.
-settings.enable_ollama = False
-
-client = TestClient(app)
+# conftest.py disables every LLM provider, so answers come from the
+# deterministic demo response and the suite does not depend on machine state.
 
 
-def _upload_and_index(filename: str, content: bytes) -> str:
+def _upload_and_index(client, filename: str, content: bytes) -> str:
     """Upload a document and poll until it is indexed, returning its id."""
     resp = client.post(
         "/api/v1/ingest/upload",
@@ -32,7 +25,7 @@ def _upload_and_index(filename: str, content: bytes) -> str:
     raise AssertionError("Document did not finish indexing in time")
 
 
-def test_ping():
+def test_ping(client):
     resp = client.get("/api/v1/health/ping")
     assert resp.status_code == 200
     data = resp.json()
@@ -40,7 +33,7 @@ def test_ping():
     assert data["service"] == "metis-api"
 
 
-def test_health_endpoint():
+def test_health_endpoint(client):
     resp = client.get("/api/v1/health")
     assert resp.status_code == 200
     data = resp.json()
@@ -49,7 +42,7 @@ def test_health_endpoint():
     assert "vector_store" in data["components"]
 
 
-def test_settings_endpoint():
+def test_settings_endpoint(client):
     resp = client.get("/api/v1/settings")
     assert resp.status_code == 200
     data = resp.json()
@@ -77,10 +70,11 @@ def test_pii_detection():
     assert "alice@example.com" in found["email"]
 
 
-def test_chat_query_round_trip():
+def test_chat_query_round_trip(client):
     """Regression test: /chat/query must not crash (previously raised NameError
     from a stray record_evaluation() call referencing out-of-scope variables)."""
     doc_id = _upload_and_index(
+        client,
         "metis_facts.txt",
         b"METIS retrieves answers using hybrid dense and BM25 search with reranking.",
     )
@@ -95,9 +89,10 @@ def test_chat_query_round_trip():
     assert "  " not in data["answer"], "mock response should not contain doubled spaces"
 
 
-def test_document_preview_matches_frontend_contract():
+def test_document_preview_matches_frontend_contract(client):
     """Regression test: preview must return chunk objects, not a raw text blob."""
     doc_id = _upload_and_index(
+        client,
         "preview_target.txt",
         b"METIS supports PDF, DOCX, DOC, TXT, and Markdown ingestion.",
     )
@@ -111,10 +106,11 @@ def test_document_preview_matches_frontend_contract():
     assert "content" in chunk and "index" in chunk
 
 
-def test_citation_relevance_score_is_normalized():
+def test_citation_relevance_score_is_normalized(client):
     """Regression test: relevance_score must be a 0-1 probability, not a raw
     cross-encoder logit (previously showed as e.g. 728% in the UI)."""
     _upload_and_index(
+        client,
         "relevance_target.txt",
         b"METIS uses a cross-encoder reranker to score retrieved chunks.",
     )
