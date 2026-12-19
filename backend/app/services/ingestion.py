@@ -97,25 +97,110 @@ def extract_text(file_path: str, file_type: str) -> Tuple[List[Dict[str, Any]], 
 
 # ─── Chunking ────────────────────────────────────────────────────────────────
 
+_BLOCK_CHARS = 50_000  # text is tokenized in blocks of about this size
+_chunk_tokenizer = None
+_chunk_tokenizer_lock = threading.Lock()
+
+
+def _get_chunk_tokenizer():
+    """A copy of the local embedding model's tokenizer, without truncation or
+    padding, for measuring text in the model's own tokens. None when the
+    embeddings come from OpenAI or the tokenizer is unavailable."""
+    global _chunk_tokenizer
+    if not (settings.use_local_embeddings or not settings.openai_api_key):
+        return None
+    if _chunk_tokenizer is None:
+        with _chunk_tokenizer_lock:
+            if _chunk_tokenizer is None:
+                try:
+                    from tokenizers import Tokenizer
+                    shared = get_embedding_model().model.tokenizer
+                    # The embedding model uses the shared tokenizer with its own
+                    # truncation, so chunking measures with a copy.
+                    copy = Tokenizer.from_str(shared.to_str())
+                    copy.no_truncation()
+                    copy.no_padding()
+                    _chunk_tokenizer = copy
+                except Exception as e:
+                    logger.warning(f"Model tokenizer unavailable ({e}); chunking by words instead")
+                    _chunk_tokenizer = False
+    return _chunk_tokenizer or None
+
+
+def _text_blocks(text: str):
+    """Split text into blocks of about _BLOCK_CHARS, at whitespace, so very
+    large documents are tokenized piece by piece."""
+    start = 0
+    while start < len(text):
+        end = min(start + _BLOCK_CHARS, len(text))
+        if end < len(text):
+            cut = text.rfind("\n", start, end)
+            if cut <= start:
+                cut = text.rfind(" ", start, end)
+            if cut > start:
+                end = cut
+        yield text[start:end]
+        start = end
+
+
+def _continues_word(offsets, i: int) -> bool:
+    """True when token i continues the previous word (no characters between them)."""
+    return 0 < i < len(offsets) and offsets[i][0] == offsets[i - 1][1]
+
+
+def _chunk_by_tokens(text: str, tokenizer, size: int, overlap: int) -> List[str]:
+    """Windows of at most `size` model tokens overlapping by `overlap`, cut at
+    word boundaries and sliced from the original text."""
+    chunks = []
+    for block in _text_blocks(text):
+        offsets = tokenizer.encode(block, add_special_tokens=False).offsets
+        n = len(offsets)
+        start = 0
+        while start < n:
+            end = min(start + size, n)
+            while end < n and end > start + 1 and _continues_word(offsets, end):
+                end -= 1  # do not split a word
+            chunk = block[offsets[start][0]:offsets[end - 1][1]].strip()
+            if chunk:
+                chunks.append(chunk)
+            if end >= n:
+                break
+            next_start = max(end - overlap, start + 1)
+            while next_start > start + 1 and _continues_word(offsets, next_start):
+                next_start -= 1  # start on a whole word
+            start = next_start
+    return chunks
+
+
 def chunk_text(
     text: str,
     chunk_size: int = None,
     chunk_overlap: int = None,
 ) -> List[str]:
     """
-    Simple token-aware recursive character text splitter.
-    Falls back to word-boundary splitting when sentences are too long.
+    Split text into overlapping chunks measured in the embedding model's own
+    tokens. CHUNK_SIZE (230 by default) keeps every chunk, plus the model's two
+    special tokens, inside all-MiniLM-L6-v2's 256-token input, so no part of a
+    chunk is silently truncated when it is embedded or reranked.
+
+    Without the local tokenizer (OpenAI embeddings), sizes are approximated at
+    0.75 words per token.
     """
     chunk_size = chunk_size or settings.chunk_size
-    chunk_overlap = chunk_overlap or settings.chunk_overlap
+    chunk_overlap = chunk_overlap if chunk_overlap is not None else settings.chunk_overlap
+    if not text.strip():
+        return []
 
-    # Approximate tokens by words (avg ~1.3 words/token)
+    tokenizer = _get_chunk_tokenizer()
+    if tokenizer is not None:
+        return _chunk_by_tokens(text, tokenizer, chunk_size, min(chunk_overlap, chunk_size // 2))
+
     words = text.split()
-    target_words = int(chunk_size * 0.75)
-    overlap_words = int(chunk_overlap * 0.75)
+    target_words = max(1, int(chunk_size * 0.75))
+    overlap_words = min(int(chunk_overlap * 0.75), target_words // 2)
 
     if len(words) <= target_words:
-        return [text] if text.strip() else []
+        return [text.strip()]
 
     chunks = []
     start = 0

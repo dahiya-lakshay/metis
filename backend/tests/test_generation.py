@@ -123,3 +123,68 @@ def test_system_prompt_asks_for_markdown_the_ui_can_render():
 
     assert "[1]" in SYSTEM_PROMPT  # the citation form the UI links
     assert "Do not use LaTeX" in SYSTEM_PROMPT  # the UI renders Markdown without a maths plugin
+
+
+# ─── Rate limits and prompt size ──────────────────────────────────────────────
+
+def _rate_limit_error():
+    import httpx
+    from openai import RateLimitError
+
+    response = httpx.Response(429, request=httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions"))
+    return RateLimitError("Rate limit reached for model on tokens per minute (TPM)", response=response, body=None)
+
+
+def _failing_client():
+    class FailingCompletions:
+        async def create(self, **kwargs):
+            raise _rate_limit_error()
+
+    return SimpleNamespace(chat=SimpleNamespace(completions=FailingCompletions()))
+
+
+_CHUNKS = [
+    {"text": "Reciprocal Rank Fusion sums 1/(k + rank) across rankings.", "metadata": {"document_name": "retrieval.md", "page_number": 2}},
+    {"text": "The cross-encoder logit is passed through a sigmoid.", "metadata": {"document_name": "retrieval.md", "page_number": 3}},
+]
+
+
+def _use_groq(monkeypatch, client):
+    provider = _ProviderInfo("groq", GROQ_URL, "key", "openai/gpt-oss-120b", True)
+    monkeypatch.setattr(generation, "_select_provider", lambda model=None: provider)
+    monkeypatch.setattr(generation, "_build_client", lambda p: client)
+
+
+def test_rate_limited_stream_shows_a_notice_and_cited_passages(monkeypatch):
+    _use_groq(monkeypatch, _failing_client())
+
+    async def collect():
+        return "".join([t async for t in generation.stream_completion("How does RRF work?", _CHUNKS)])
+
+    text = asyncio.run(collect())
+    assert "usage limit is reached" in text
+    assert "Error code" not in text and "429" not in text  # no raw provider error
+    assert "[1]" in text and "[2]" in text and "retrieval.md" in text
+
+
+def test_rate_limited_completion_returns_the_fallback_instead_of_failing(monkeypatch):
+    _use_groq(monkeypatch, _failing_client())
+
+    text, citations, meta = asyncio.run(generation.generate_completion("How does RRF work?", _CHUNKS))
+    assert "usage limit is reached" in text
+    assert len(citations) == 2
+    assert meta["model"] == "groq:rate_limited"
+
+
+def test_history_is_trimmed_to_recent_turns_and_short_answers():
+    long_answer = "A detailed answer. " * 200
+    history = []
+    for i in range(5):
+        history += [{"role": "user", "content": f"question {i}"}, {"role": "assistant", "content": long_answer}]
+
+    messages = generation.build_messages("follow-up?", "[1] context", history)
+
+    past = messages[1:-1]
+    assert len(past) == generation.HISTORY_MESSAGES
+    assert all(len(m["content"]) <= generation.HISTORY_ANSWER_CHARS + 2 for m in past if m["role"] == "assistant")
+    assert messages[-1] == {"role": "user", "content": "follow-up?"}

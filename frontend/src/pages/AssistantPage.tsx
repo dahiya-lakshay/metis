@@ -27,6 +27,21 @@ import { useToast } from '../contexts/ToastContext';
 import { ConfirmModal } from '../components/ConfirmModal';
 import type { ChatMessage, Citation, ConversationSummary } from '../types';
 
+/** Sources to list under an answer, keeping their original [N] numbers.
+ * While the answer streams, every retrieved source is shown; once it is
+ * complete, only the ones the answer actually cites remain, so a reply that
+ * cites nothing (a greeting, or "not in the documents") lists no sources. */
+function citedSources(
+  citations: Citation[] | undefined,
+  content: string,
+  streaming: boolean | undefined
+): { cit: Citation; num: number }[] {
+  const all = (citations ?? []).map((cit, i) => ({ cit, num: i + 1 }));
+  if (streaming) return all;
+  const cited = new Set([...content.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])));
+  return all.filter(({ num }) => cited.has(num));
+}
+
 /** Splits text on `[N]` citation markers and renders each as a clickable pill
  * linked to the matching source card, Perplexity-style inline citations. */
 function renderCitationMarkers(
@@ -608,7 +623,7 @@ export const AssistantPage: React.FC = () => {
                     )}
 
                     {/* First-Class Citations */}
-                    {msg.citations && msg.citations.length > 0 && (
+                    {citedSources(msg.citations, msg.content, msg.isStreaming).length > 0 && (
                       <div
                         style={{
                           marginTop: 18,
@@ -626,7 +641,10 @@ export const AssistantPage: React.FC = () => {
                         >
                           <div className="mono-eyebrow" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <BookOpen size={12} />
-                            <span>Verified Sources ({msg.citations.length})</span>
+                            <span>
+                              {msg.isStreaming ? 'Retrieved Sources' : 'Cited Sources'} (
+                              {citedSources(msg.citations, msg.content, msg.isStreaming).length})
+                            </span>
                           </div>
                           <button
                             type="button"
@@ -647,12 +665,12 @@ export const AssistantPage: React.FC = () => {
                             gap: 10,
                           }}
                         >
-                          {msg.citations.map((cit: Citation, cIdx: number) => {
+                          {citedSources(msg.citations, msg.content, msg.isStreaming).map(({ cit, num }) => {
                             const citKey = `${idx}-${cit.id}`;
                             const isHighlighted = highlightedCitation === citKey;
                             return (
                               <div
-                                key={cit.id || cIdx}
+                                key={cit.id || num}
                                 id={`citation-card-${citKey}`}
                                 className={`citation-card ${isHighlighted ? 'highlighted' : ''}`}
                                 onClick={() =>
@@ -662,7 +680,7 @@ export const AssistantPage: React.FC = () => {
                               >
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
                                   <span className="citation-pill" style={{ verticalAlign: 'baseline', margin: 0 }}>
-                                    {cIdx + 1}
+                                    {num}
                                   </span>
                                   <span
                                     style={{

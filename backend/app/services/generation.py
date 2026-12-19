@@ -21,12 +21,13 @@ SYSTEM_PROMPT = """You are METIS, an enterprise knowledge intelligence assistant
 
 INSTRUCTIONS:
 1. Answer questions based ONLY on the provided context. Do not use external knowledge.
-2. When referencing information, include citation markers like [1], [2] etc. that correspond to the numbered sources.
+2. Cite every statement taken from the sources with its marker, [1], [2] etc., matching the numbered sources: in prose, lists and table rows alike. An answer drawn from the sources without markers is incomplete.
 3. If the context does not contain enough information to answer the question, say so explicitly.
 4. Be precise, professional, and concise.
 5. Structure longer answers with clear sections when appropriate.
 6. Never fabricate information or citations.
-7. Format the answer in Markdown. Do not use LaTeX: write formulas as plain text or inline code, for example `1 / (k + rank)`.
+7. Report what the sources say with its status: present planned work, limitations or "next steps" as planned, never as existing features.
+8. Format the answer in Markdown. Do not use LaTeX: write formulas as plain text or inline code, for example `1 / (k + rank)`.
 
 CONTEXT:
 {context}
@@ -76,6 +77,10 @@ def build_context_and_citations(chunks: List[Dict[str, Any]]) -> tuple[str, List
     return "\n---\n".join(context_parts), citations
 
 
+HISTORY_MESSAGES = 4
+HISTORY_ANSWER_CHARS = 700
+
+
 def build_messages(
     query: str,
     context: str,
@@ -86,10 +91,15 @@ def build_messages(
         {"role": "system", "content": SYSTEM_PROMPT.format(context=context)}
     ]
 
-    # Add conversation history (last 6 turns)
+    # Recent conversation, so follow-ups are understood. Earlier answers are
+    # trimmed: a follow-up needs their gist, not every table and list, and the
+    # whole prompt counts against the provider's tokens-per-minute limit.
     if conversation_history:
-        for msg in conversation_history[-6:]:
-            messages.append({"role": msg["role"], "content": msg["content"]})
+        for msg in conversation_history[-HISTORY_MESSAGES:]:
+            content = msg["content"] or ""
+            if msg["role"] == "assistant" and len(content) > HISTORY_ANSWER_CHARS:
+                content = content[:HISTORY_ANSWER_CHARS].rstrip() + " …"
+            messages.append({"role": msg["role"], "content": content})
 
     messages.append({"role": "user", "content": query})
     return messages
@@ -124,6 +134,32 @@ def mock_stream_response(query: str, chunks: List[Dict[str, Any]]):
         yield word + " "
 
 
+def _is_rate_limited(error: Exception) -> bool:
+    """True for a provider's rate-limit or quota response (HTTP 429)."""
+    from openai import RateLimitError
+    return isinstance(error, RateLimitError) or getattr(error, "status_code", None) == 429
+
+
+def rate_limited_response(chunks: List[Dict[str, Any]]) -> str:
+    """What the user sees when the hosted model's quota is used up: a plain
+    notice and the best retrieved passages, cited, instead of a raw error.
+    Retrieval runs locally, so the sources are still real."""
+    notice = (
+        "**The AI model's free usage limit is reached for the moment**, so a written answer "
+        "is not available. Please try again in a minute."
+    )
+    if not chunks:
+        return notice
+    passages = []
+    for i, chunk in enumerate(chunks[:3], start=1):
+        meta = chunk.get("metadata", {})
+        excerpt = " ".join(chunk["text"].split())[:280]
+        passages.append(
+            f"- **{meta.get('document_name', 'document')}**, page {meta.get('page_number', '?')} [{i}]: {excerpt}…"
+        )
+    return notice + "\n\nThe most relevant passages from your documents:\n\n" + "\n".join(passages)
+
+
 # ─── Provider Resolution ──────────────────────────────────────────────────────
 # Priority: OpenAI (paid, explicit) > Groq (free tier, explicit) > Ollama (free,
 # local, opportunistic) > mock. OpenAI/Groq are "strict" — a configured provider
@@ -156,6 +192,9 @@ def get_active_provider_name() -> str:
     return info.provider if info else "mock"
 
 
+HOSTED_MAX_RETRIES = 4
+
+
 def _request_options(provider: "_ProviderInfo") -> Dict[str, Any]:
     """Provider-specific request fields, sent through the OpenAI client's extra_body."""
     if provider.provider == "groq" and provider.model.startswith("openai/gpt-oss"):
@@ -169,7 +208,9 @@ def _request_options(provider: "_ProviderInfo") -> Dict[str, Any]:
 def _build_client(provider: "_ProviderInfo"):
     from openai import AsyncOpenAI
     if provider.strict:
-        return AsyncOpenAI(api_key=provider.api_key, base_url=provider.base_url)
+        # Hosted free tiers return 429 with a retry-after of a few seconds when
+        # the per-minute token budget is spent; the client waits as told.
+        return AsyncOpenAI(api_key=provider.api_key, base_url=provider.base_url, max_retries=HOSTED_MAX_RETRIES)
     # Opportunistic (Ollama): connect fails fast (nothing listening -> instant
     # refusal) so an unavailable server falls back to mock in milliseconds, but
     # the read timeout stays generous — CPU-only local inference genuinely
@@ -281,9 +322,13 @@ async def stream_completion(
             yield tail
 
     except Exception as e:
-        if provider.strict:
+        if _is_rate_limited(e):
+            logger.warning(f"{provider.provider} rate limit reached; returning retrieved passages instead")
+            for token in rate_limited_response(chunks).split(" "):
+                yield token + " "
+        elif provider.strict:
             logger.error(f"{provider.provider} streaming error: {e}")
-            yield f"\n\n*Error generating response: {str(e)}*"
+            yield "\n\n*The answer could not be generated because the AI model returned an error. Please try again.*"
         else:
             logger.warning(f"{provider.provider} unavailable ({e}), falling back to demo mode")
             for token in mock_stream_response(query, chunks):
@@ -337,6 +382,12 @@ async def generate_completion(
         }
 
     except Exception as e:
+        if _is_rate_limited(e):
+            logger.warning(f"{provider.provider} rate limit reached; returning retrieved passages instead")
+            elapsed = round((time.time() - start) * 1000, 2)
+            return rate_limited_response(chunks), citations, {
+                "latency_ms": elapsed, "model": f"{provider.provider}:rate_limited", "tokens": {},
+            }
         if provider.strict:
             logger.error(f"{provider.provider} completion error: {e}")
             raise
