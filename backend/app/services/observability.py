@@ -11,8 +11,7 @@ from typing import Dict, Any, Optional, List
 from datetime import datetime, timedelta
 from sqlalchemy import select, func, and_
 
-from app.core.database import RequestTrace, EvaluationResult, DocumentRecord, MessageRecord, ConversationRecord, async_session_maker
-from app.core.logging import logger
+from app.core.database import RequestTrace, EvaluationResult, DocumentRecord, ConversationRecord, async_session_maker
 from app.core.config import settings
 
 # Track system start time
@@ -241,7 +240,7 @@ def get_system_health() -> Dict[str, Any]:
     # Embedding model
     try:
         from app.services.ingestion import get_embedding_model
-        model = get_embedding_model()
+        get_embedding_model()
         components["embedding_model"] = {
             "status": "healthy",
             "message": f"Model loaded: {settings.local_embedding_model}",

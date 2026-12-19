@@ -73,7 +73,7 @@ def test_pii_detection():
 def test_chat_query_round_trip(client):
     """Regression test: /chat/query must not crash (previously raised NameError
     from a stray record_evaluation() call referencing out-of-scope variables)."""
-    doc_id = _upload_and_index(
+    _upload_and_index(
         client,
         "metis_facts.txt",
         b"METIS retrieves answers using hybrid dense and BM25 search with reranking.",

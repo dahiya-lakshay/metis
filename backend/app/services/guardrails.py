@@ -7,7 +7,7 @@ Guardrails service:
 - Output validation
 """
 import re
-from typing import Tuple, Optional, List, Dict
+from typing import Tuple, List, Dict
 from app.core.config import settings
 from app.core.logging import logger
 
@@ -79,7 +79,7 @@ def check_input_guardrails(query: str) -> GuardrailResult:
     # 2. Blocked content check
     for pattern in COMPILED_BLOCKED:
         if pattern.search(query):
-            logger.warning(f"Guardrail triggered: blocked pattern in query")
+            logger.warning("Guardrail triggered: blocked pattern in query")
             return GuardrailResult(
                 allowed=False,
                 reason="Your query contains content that cannot be processed by METIS. "
@@ -97,7 +97,6 @@ def check_input_guardrails(query: str) -> GuardrailResult:
 
 def detect_pii(text: str) -> Dict[str, List[str]]:
     """Detect PII patterns in text. Returns dict of type -> matches."""
-    from typing import Dict
     found = {}
     for pii_type, pattern in PII_PATTERNS.items():
         matches = pattern.findall(text)
@@ -110,12 +109,8 @@ def mask_pii(text: str) -> Tuple[str, bool]:
     """Mask PII in text. Returns (masked_text, was_modified)."""
     modified = False
     for pii_type, pattern in PII_PATTERNS.items():
-        def replacer(m):
-            nonlocal modified
-            modified = True
-            tag = pii_type.upper()
-            return f"[{tag}]"
-        text = pattern.sub(replacer, text)
+        text, count = pattern.subn(f"[{pii_type.upper()}]", text)
+        modified = modified or count > 0
     return text, modified
 
 

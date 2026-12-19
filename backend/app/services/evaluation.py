@@ -6,7 +6,7 @@ and persists EvaluationResult records for analytics telemetry.
 import re
 import uuid
 from datetime import datetime
-from typing import List, Optional, Dict
+from typing import Optional, Dict
 
 from app.core.config import settings
 from app.core.database import EvaluationResult, async_session_maker

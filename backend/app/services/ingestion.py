@@ -2,17 +2,12 @@
 Document ingestion pipeline:
 Parse → Clean → Chunk → Embed → Store in ChromaDB
 """
-import os
-import uuid
 import time
-import hashlib
 import asyncio
-from pathlib import Path
-from typing import List, Dict, Any, Optional, Tuple
+from typing import List, Dict, Any, Tuple
 from datetime import datetime
 
-from sqlalchemy import select, update
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import update
 
 from app.core.config import settings
 from app.core.logging import logger
@@ -74,7 +69,6 @@ def extract_text_from_txt(file_path: str) -> List[Dict[str, Any]]:
 def extract_text_from_md(file_path: str) -> List[Dict[str, Any]]:
     """Extract text from Markdown file."""
     try:
-        import re
         with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
             text = f.read()
         # Remove markdown syntax for embedding, keep structure
