@@ -270,8 +270,9 @@ def get_system_health() -> Dict[str, Any]:
             "status": "degraded",
             "message": "No LLM provider configured — using mock responses",
         }
-        if overall == "healthy":
-            overall = "degraded"
+
+    if components["llm"]["status"] != "healthy" and overall == "healthy":
+        overall = "degraded"
 
     return {
         "status": overall,

@@ -178,7 +178,6 @@ export interface SystemSettings {
   };
   evaluation: {
     enabled: boolean;
-    sample_rate: number;
   };
   storage: {
     upload_dir: string;

@@ -165,7 +165,7 @@ export const IngestionPage: React.FC = () => {
             {uploading ? 'Uploading files...' : 'Drop documents here or click to browse'}
           </div>
           <div style={{ fontSize: 13, color: 'var(--color-text-tertiary)' }}>
-            Supports <span className="font-mono">PDF, DOCX, DOC, TXT, MD</span> · Recursive chunking + local or OpenAI embeddings
+            Supports <span className="font-mono">PDF, DOCX, DOC, TXT, MD</span> · Overlapping chunking + local or OpenAI embeddings
           </div>
         </div>
 
@@ -280,7 +280,7 @@ export const IngestionPage: React.FC = () => {
                       <td>
                         <StatusBadge status={doc.status} />
                       </td>
-                      <td style={{ fontSize: 12, color: 'var(--color-error)' }}>
+                      <td style={{ fontSize: 12, color: doc.error_message ? 'var(--color-error)' : 'var(--color-text-tertiary)' }}>
                         {doc.error_message || '—'}
                       </td>
                       <td style={{ textAlign: 'right' }}>
