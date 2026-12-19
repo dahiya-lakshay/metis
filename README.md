@@ -163,7 +163,7 @@ frontend/
     components/         layout shell and shared UI
     services/api.ts     typed API client (REST + SSE)
     types/index.ts      types mirroring the backend schemas
-docs/                   architecture notes and screenshots
+docs/                   architecture notes, screenshots, project report (docs/report) and video demo (docs/demo)
 ```
 
 ## Known limitations
