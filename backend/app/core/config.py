@@ -10,7 +10,11 @@ class Settings(BaseSettings):
 
     # Groq (free-tier, OpenAI-compatible hosted inference)
     groq_api_key: str = ""
-    groq_model: str = "llama-3.3-70b-versatile"
+    # llama-3.3-70b-versatile was retired on 2026-08-16; this is Groq's named replacement.
+    groq_model: str = "openai/gpt-oss-120b"
+    # gpt-oss models reason before answering, and those tokens count against the
+    # answer budget. Low effort keeps grounded answers fast and complete.
+    groq_reasoning_effort: str = "low"
 
     # Ollama (free, local inference — opportunistic fallback when no keys are set)
     enable_ollama: bool = True
