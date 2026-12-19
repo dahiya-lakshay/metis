@@ -1,19 +1,32 @@
 FROM python:3.11-slim
 
-WORKDIR /app
+# Hugging Face Spaces runs containers as uid 1000, so the app, its data
+# directory and the model cache must be owned by that user.
+RUN useradd --create-home --uid 1000 user
+ENV HOME=/home/user \
+    PATH=/home/user/.local/bin:$PATH \
+    PYTHONUNBUFFERED=1 \
+    HF_HOME=/home/user/.cache/huggingface
 
-COPY requirements.txt .
+WORKDIR /home/user/app
 
-# CPU-only torch wheel — keeps the image small and avoids pulling CUDA
-# libraries that a free CPU-tier host (e.g. Hugging Face Spaces) can't use.
+COPY --chown=user requirements.txt .
+
+# CPU-only torch wheel: keeps the image small and avoids CUDA libraries that
+# a free CPU host cannot use.
 RUN pip install --no-cache-dir torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu \
     && pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+USER user
+
+# Bake the embedding and reranking models into the image so a cold start
+# does not download them.
+RUN python -c "from sentence_transformers import SentenceTransformer, CrossEncoder; \
+SentenceTransformer('all-MiniLM-L6-v2'); CrossEncoder('cross-encoder/ms-marco-MiniLM-L-6-v2')"
+
+COPY --chown=user . .
 
 RUN mkdir -p data/chroma data/uploads
-
-ENV PYTHONUNBUFFERED=1
 
 # Hugging Face Spaces' Docker SDK expects the app on port 7860.
 EXPOSE 7860
