@@ -156,7 +156,6 @@ git clone https://github.com/dahiya-lakshay/metis.git && cd metis
 # Backend
 cd backend
 python3.11 -m venv .venv && source .venv/bin/activate
-pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu   # optional: CPU-only build
 pip install -r requirements.txt
 cp .env.example .env          # set GROQ_API_KEY, or run `ollama pull llama3.2:3b`
 uvicorn app.main:app --host 127.0.0.1 --port 8000
@@ -226,16 +225,18 @@ cd frontend && npm run lint && npm run build
 
 ## Deployment
 
-The backend keeps PyTorch and two transformer models in memory, which needs more RAM than most
-free container tiers offer. The free combination that fits:
+Both halves run on free tiers with no paid services:
 
-| Part | Host | Notes |
+| Part | Host | Configuration |
 |---|---|---|
-| API | Hugging Face Spaces (Docker, 16 GB RAM) | [`backend/Dockerfile`](backend/Dockerfile) serves on port 7860; set `GROQ_API_KEY` and `CORS_ORIGINS` as Space secrets. Steps in [`backend/README.md`](backend/README.md). |
-| UI | Vercel | Root directory `frontend`; `VITE_API_BASE_URL=https://<space>.hf.space/api/v1`. [`vercel.json`](frontend/vercel.json) rewrites routes to the SPA. |
+| API | Render (Docker, 512 MB, 0.1 CPU) | [`render.yaml`](render.yaml) Blueprint builds [`backend/Dockerfile`](backend/Dockerfile); `GROQ_API_KEY` and `CORS_ORIGINS` are set in the dashboard. Steps in [`backend/README.md`](backend/README.md). |
+| UI | Vercel | Root directory `frontend`; `VITE_API_BASE_URL=https://<service>.onrender.com/api/v1`. [`vercel.json`](frontend/vercel.json) rewrites routes to the SPA. |
 
-Free Spaces sleep when idle (the first request then takes about 30–50 s), and their disks are
-ephemeral, so documents and history reset on restart.
+The models run on ONNX Runtime rather than PyTorch, which is what lets the API fit the free
+instance: measured in the built image under a 512 MB / 0.1 CPU limit, it uses 236 MiB idle and
+453 MiB at peak while indexing and answering. Free instances sleep after 15 minutes idle, so the
+first request after a pause waits for a cold start, and they have no persistent disk, so
+documents and history reset on restart.
 
 ## Repository layout
 
