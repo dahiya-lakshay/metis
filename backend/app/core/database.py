@@ -89,7 +89,7 @@ class EvaluationResult(Base):
 
 
 # Database setup
-DATABASE_URL = "sqlite+aiosqlite:///./data/metis.db"
+DATABASE_URL = settings.database_url
 
 engine = create_async_engine(DATABASE_URL, echo=False)
 async_session_maker = async_sessionmaker(engine, expire_on_commit=False)
@@ -97,7 +97,9 @@ async_session_maker = async_sessionmaker(engine, expire_on_commit=False)
 
 async def init_db():
     """Initialize the database, creating all tables."""
-    os.makedirs("./data", exist_ok=True)
+    db_path = engine.url.database
+    if engine.url.get_backend_name() == "sqlite" and db_path and db_path != ":memory:":
+        os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
     logger.info("Database initialized")
