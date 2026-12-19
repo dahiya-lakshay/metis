@@ -1,7 +1,7 @@
 """
 Settings and configuration management endpoints.
 """
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter
 from app.core.config import settings
 from app.services.generation import get_active_provider_name
 

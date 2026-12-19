@@ -9,6 +9,7 @@ from sqlalchemy import select, delete, func
 
 from app.core.database import DocumentRecord, async_session_maker
 from app.core.config import settings
+from app.core.logging import logger
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -106,7 +107,8 @@ async def delete_document(doc_id: str):
             if existing["ids"]:
                 collection.delete(ids=existing["ids"])
         except Exception as e:
-            pass  # Log but don't block deletion
+            # A vector-store failure must not block removing the document record.
+            logger.warning(f"Could not remove chunks for document {doc_id}: {e}")
 
         # Remove file from disk
         file_path = os.path.join(settings.upload_dir, doc.filename)

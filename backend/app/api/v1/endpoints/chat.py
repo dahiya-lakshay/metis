@@ -4,7 +4,6 @@ Chat / RAG query endpoint with streaming SSE support.
 import uuid
 import json
 import time
-from typing import Optional
 from datetime import datetime
 
 from fastapi import APIRouter, BackgroundTasks, HTTPException
@@ -12,8 +11,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select, update
 
 from app.core.database import ConversationRecord, MessageRecord, async_session_maker
-from app.core.logging import logger
-from app.models.schemas import QueryRequest, QueryResponse, ConversationSummary, ConversationDetail, ChatMessage, FeedbackRequest
+from app.models.schemas import QueryRequest, FeedbackRequest
 from app.services.retrieval import retrieve_chunks
 from app.services.generation import generate_completion, stream_completion, build_context_and_citations, get_active_provider_name
 from app.services.guardrails import check_input_guardrails, check_output_guardrails

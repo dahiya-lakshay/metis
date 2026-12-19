@@ -4,13 +4,11 @@ Handles file upload, processing pipeline trigger, and status polling.
 """
 import os
 import uuid
-import shutil
 from pathlib import Path
 from datetime import datetime
 from typing import List
 
 from fastapi import APIRouter, UploadFile, File, HTTPException, BackgroundTasks
-from sqlalchemy import select
 
 from app.core.config import settings
 from app.core.database import DocumentRecord, async_session_maker

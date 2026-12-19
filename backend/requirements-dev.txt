@@ -1,0 +1,4 @@
+# Development and CI tooling (runtime dependencies are in requirements.txt)
+-r requirements.txt
+pytest==9.2.0
+ruff==0.17.8
