@@ -1,6 +1,28 @@
 # METIS — Enterprise Knowledge Intelligence
 
-METIS is an enterprise GenAI knowledge intelligence platform built with **FastAPI**, **ChromaDB**, **SentenceTransformers**, and **React + TypeScript**. It ingests structured and unstructured documents, indexes hybrid dense + lexical representations, executes grounded RAG with verifiable citations, enforces input/output guardrails, and exposes full request observability.
+METIS answers questions from an organisation's own documents and cites every claim.
+It ingests PDF, DOCX, TXT and Markdown files, retrieves the relevant passages with a hybrid
+dense + lexical search, and streams a grounded answer with numbered, verifiable sources. When
+the documents do not contain the answer, it says so instead of guessing.
+
+![Assistant answering with verified sources](docs/screenshots/assistant.png)
+
+## Features
+
+- **Document ingestion**: page-aware extraction, overlapping chunking and local embeddings,
+  with live pipeline status (`processing → chunking → embedding → indexed`).
+- **Hybrid retrieval**: dense vector search (ChromaDB) + BM25, fused with Reciprocal Rank
+  Fusion and reranked by a cross-encoder.
+- **Grounded generation**: answers restricted to retrieved context, inline `[n]` citations that
+  always match their source cards, streamed over Server-Sent Events.
+- **Free LLM options**: OpenAI, Groq (free tier) or a local Ollama server through one
+  OpenAI-compatible client, with a deterministic demo mode when none is configured.
+- **Guardrails**: prompt-injection and harmful-request blocking, output validation, PII detection
+  and masking.
+- **Evaluation**: faithfulness, answer relevancy and context precision scored for every answer.
+- **Observability**: per-request traces with retrieval/generation latency, analytics charts,
+  component health.
+- **Operator console**: React + TypeScript UI with light and dark themes.
 
 ## Architecture
 
@@ -8,74 +30,151 @@ METIS is an enterprise GenAI knowledge intelligence platform built with **FastAP
 Documents (PDF / DOCX / TXT / MD)
    │
    ▼
-Ingestion Pipeline (extract -> recursive chunking -> embeddings)
+Ingestion        extract text → overlapping chunks → embeddings (all-MiniLM-L6-v2)
    │
    ▼
-Storage Layer (ChromaDB Vector Store + SQLite Metadata)
+Storage          ChromaDB vector store (cosine)  +  SQLite metadata, chats, traces
    │
    ▼
-Hybrid Retrieval (Dense Vector + BM25 + RRF + Cross-Encoder Reranking)
+Retrieval        dense top-20 → BM25 → Reciprocal Rank Fusion → cross-encoder top-5
    │
    ▼
-Guardrails & Generation (Prompt-injection / PII checks -> SSE Streaming + Citations)
+Generation       input guardrails → grounded prompt → LLM → SSE stream + citations
    │
    ▼
-Observability & Evaluation (Request Traces, Latency Breakdown, Analytics)
+Observability    request traces · latency breakdown · evaluation scores
 ```
 
-## Quickstart (Local Development)
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design of each stage, the data model
+and the API.
 
-### 1. Backend (FastAPI)
+| Layer | Technology |
+|---|---|
+| API | Python 3.11, FastAPI, Pydantic v2, Uvicorn |
+| Storage | ChromaDB (vectors), SQLite via async SQLAlchemy (metadata) |
+| ML | sentence-transformers (`all-MiniLM-L6-v2`), cross-encoder `ms-marco-MiniLM-L-6-v2`, rank-bm25 |
+| LLM | OpenAI SDK against OpenAI, Groq or Ollama |
+| Frontend | React 18, TypeScript 5, Vite 6, React Router, Recharts |
+| Quality | pytest, ruff, ESLint, `tsc`, GitHub Actions |
+| Hosting | Hugging Face Spaces (Docker) + Vercel |
+
+## Screenshots
+
+| Overview | Repository |
+|---|---|
+| ![Overview](docs/screenshots/overview.png) | ![Repository](docs/screenshots/repository.png) |
+| **Analytics & evaluation** | **Observability** |
+| ![Analytics](docs/screenshots/analytics.png) | ![Observability](docs/screenshots/observability.png) |
+
+Screenshots were taken on a local instance with the project's own README files indexed and a
+local `llama3.2:3b` model answering through Ollama.
+
+## Getting started
+
+**Requirements:** Python 3.11, Node.js 20+. Optional: a free [Groq](https://console.groq.com)
+API key or a local [Ollama](https://ollama.com) server for real answers. Without either, METIS
+runs in demo mode and returns a templated response listing the retrieved passages.
+
+### Backend
+
 ```bash
 cd backend
-cp .env.example .env
-python3.11 -m pip install -r requirements.txt
-python3.11 -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu   # optional: smaller CPU-only build
+pip install -r requirements.txt
+cp .env.example .env            # then set GROQ_API_KEY, or run Ollama locally
+uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-### 2. Frontend (React + Vite)
+The first start downloads the embedding and reranking models (about 180 MB). Interactive API
+docs are served at <http://127.0.0.1:8000/api/docs>.
+
+### Frontend
+
 ```bash
 cd frontend
-npm install
-npm run dev
+npm ci
+npm run dev                     # http://127.0.0.1:5173, proxies /api to port 8000
 ```
 
-## Testing & CI
+### Configuration
+
+All backend settings are environment variables documented in
+[`backend/.env.example`](backend/.env.example). The most important:
+
+| Variable | Purpose | Default |
+|---|---|---|
+| `GROQ_API_KEY` / `OPENAI_API_KEY` | Enable a hosted LLM (OpenAI takes priority) | unset |
+| `ENABLE_OLLAMA`, `OLLAMA_MODEL` | Use a local Ollama server when no key is set | `true`, `llama3.2:3b` |
+| `DATABASE_URL` | SQLAlchemy URL of the metadata database | `sqlite+aiosqlite:///./data/metis.db` |
+| `CHROMA_PERSIST_DIR`, `UPLOAD_DIR` | Vector store and upload locations | `./data/chroma`, `./data/uploads` |
+| `CORS_ORIGINS` | Comma-separated frontend origins | `http://localhost:5173,...` |
+| `TOP_K_RETRIEVAL`, `TOP_K_RERANK` | Candidates fetched / passages kept | `20`, `5` |
+
+The frontend reads `VITE_API_BASE_URL` at build time (see
+[`frontend/.env.example`](frontend/.env.example)); leave it unset for local development.
+
+## Testing
+
 ```bash
-# Backend unit & API tests
-cd backend && python3.11 -m pytest tests/ -v
+cd backend
+pip install -r requirements-dev.txt
+ruff check app tests
+pytest -v                       # 44 tests; isolated temp storage, no LLM calls
 
-# Frontend type-check & production bundle
-cd frontend && npm run build
+cd ../frontend
+npm run lint
+npm run build                   # tsc type-check + production bundle
 ```
 
-## Free ($0) Production Deployment
+The suite runs against temporary storage with every LLM provider disabled, so it never touches
+`backend/data` or your `.env` keys. CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml))
+runs all of the above plus a Docker image build on every push and pull request to `main` and
+`develop`.
 
-The backend loads `torch` + `sentence-transformers` + a cross-encoder reranker in memory, so it
-needs a host with real RAM — not a typical 256–512MB free-tier container. The combination below
-is the one that actually fits within free limits.
+## Deployment
 
-### Backend → Hugging Face Spaces (Docker SDK)
-Free CPU tier gives 2 vCPU / 16GB RAM, enough for the full retrieval stack without OOMing.
-`backend/Dockerfile` and `backend/README.md` (with the required Spaces frontmatter) are already
-set up — see the deploy steps in `backend/README.md`. In short:
-1. Create a Docker-SDK Space at huggingface.co/new-space.
-2. Push `backend/`'s contents to the Space's git remote.
-3. In the Space's **Settings → Variables and secrets**, set `CORS_ORIGINS` to your frontend's URL
-   and `GROQ_API_KEY` (free, from console.groq.com) so it generates real answers — Ollama is
-   local-only and isn't a fit for this container.
-4. Free tier sleeps on idle; first request after a while takes ~30-50s to wake up. Storage is
-   ephemeral (uploads/chat history reset on restart) unless you pay for persistent storage.
+The backend keeps PyTorch and two transformer models in memory, which needs more RAM than most
+free container tiers provide. The free combination that fits:
 
-### Frontend → Vercel
-`frontend/vercel.json` already handles SPA routing (so routes like `/assistant` work on direct
-load/refresh, not just client-side navigation).
-1. Import the repo at vercel.com/new, set **Root Directory** to `frontend`.
-2. Set the env var `VITE_API_BASE_URL` to your Space's URL + `/api/v1`
-   (e.g. `https://your-space-name.hf.space/api/v1`).
-3. Deploy. Local dev doesn't need this var — Vite's dev proxy handles `/api` already.
+- **Backend → Hugging Face Spaces (Docker SDK, 16 GB RAM).** [`backend/Dockerfile`](backend/Dockerfile)
+  serves on port 7860; [`backend/README.md`](backend/README.md) carries the Space metadata and
+  step-by-step instructions. Set `GROQ_API_KEY` and `CORS_ORIGINS` as Space secrets.
+- **Frontend → Vercel.** Root directory `frontend`, environment variable
+  `VITE_API_BASE_URL=https://<space>.hf.space/api/v1`. [`frontend/vercel.json`](frontend/vercel.json)
+  rewrites all routes to the SPA.
 
-### Zero-infrastructure alternative
-Don't want public hosting at all? Just run both halves locally (see Quickstart above) — nothing
-to deploy, nothing that sleeps, no ephemeral-storage surprises. Shareable by sending the repo,
-not a URL.
+Free Spaces sleep when idle (the first request then takes about 30–50 s) and have ephemeral
+disks, so uploaded documents and history reset on restart.
+
+## Project structure
+
+```
+backend/
+  app/
+    api/v1/endpoints/   chat, ingest, documents, analytics, health, settings
+    core/               configuration, database models, logging
+    models/schemas.py   request/response contracts
+    services/           ingestion, retrieval, generation, guardrails, evaluation, observability
+  tests/                unit and API contract tests
+frontend/
+  src/
+    pages/              Overview, Assistant, Repository, Ingestion, Analytics, Observability, Settings
+    components/         layout shell and shared UI
+    services/api.ts     typed API client (REST + SSE)
+    types/index.ts      types mirroring the backend schemas
+docs/                   architecture notes and screenshots
+```
+
+## Known limitations
+
+- BM25 rescores the dense-search candidates rather than searching the whole corpus.
+- Evaluation scores are lexical heuristics, useful for trends but not a substitute for judged
+  evaluation.
+- Guardrails are pattern-based; reworded attacks can get through.
+- Legacy `.doc` files are accepted but parsed with the DOCX reader, which cannot read them.
+- Single-tenant: no authentication or per-document access control.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the branching model, commit conventions and checks.
