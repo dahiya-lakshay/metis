@@ -75,7 +75,10 @@ def rerank_chunks(
         return chunks[:top_k]
 
     pairs = [(query, chunk["text"]) for chunk in chunks]
-    scores = reranker.predict(pairs).tolist()
+    raw_scores = reranker.predict(pairs).tolist()
+    # ms-marco-MiniLM cross-encoders output unbounded logits; normalize to a
+    # 0-1 relevance probability so downstream display/eval math is meaningful.
+    scores = [1 / (1 + math.exp(-s)) for s in raw_scores]
 
     for chunk, score in zip(chunks, scores):
         chunk["rerank_score"] = score
