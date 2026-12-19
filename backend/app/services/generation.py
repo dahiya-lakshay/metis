@@ -154,6 +154,16 @@ def get_active_provider_name() -> str:
     return info.provider if info else "mock"
 
 
+def _request_options(provider: "_ProviderInfo") -> Dict[str, Any]:
+    """Provider-specific request fields, sent through the OpenAI client's extra_body."""
+    if provider.provider == "groq" and provider.model.startswith("openai/gpt-oss"):
+        # Reasoning models: keep reasoning short so the answer fits max_tokens,
+        # and leave the reasoning text out of the response (only `content` is
+        # shown to users and stored).
+        return {"extra_body": {"reasoning_effort": settings.groq_reasoning_effort, "include_reasoning": False}}
+    return {}
+
+
 def _build_client(provider: "_ProviderInfo"):
     from openai import AsyncOpenAI
     if provider.strict:
@@ -194,6 +204,7 @@ async def stream_completion(
             stream=True,
             temperature=0.1,
             max_tokens=2048,
+            **_request_options(provider),
         )
 
         async for chunk in stream:
@@ -241,6 +252,7 @@ async def generate_completion(
             stream=False,
             temperature=0.1,
             max_tokens=2048,
+            **_request_options(provider),
         )
 
         answer = response.choices[0].message.content
