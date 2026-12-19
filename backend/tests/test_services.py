@@ -1,4 +1,6 @@
 """Unit tests for the pipeline services (no HTTP layer)."""
+from pathlib import Path
+
 import pytest
 
 from app.core.config import settings
@@ -46,16 +48,31 @@ def test_empty_text_produces_no_chunks():
 
 def test_long_text_is_split_into_overlapping_chunks():
     words = [f"w{i}" for i in range(1000)]
-    # chunk_size/overlap are in tokens, converted to words at 0.75 words/token.
     chunks = chunk_text(" ".join(words), chunk_size=100, chunk_overlap=20)
-    window, overlap = 75, 15
     assert len(chunks) > 1
-    assert all(len(c.split()) <= window for c in chunks)
     first, second = chunks[0].split(), chunks[1].split()
-    assert first[-overlap:] == second[:overlap]
-    # Every word survives chunking.
+    assert first[-3:] == second[:3] or set(first) & set(second)  # consecutive chunks overlap
+    # Every word survives chunking, and no word is split.
     covered = {w for c in chunks for w in c.split()}
     assert covered == set(words)
+
+
+def test_chunks_fit_the_embedding_model_input():
+    """No part of a chunk may fall beyond the model's 256-token window."""
+    from app.services.ingestion import _get_chunk_tokenizer
+
+    tokenizer = _get_chunk_tokenizer()
+    assert tokenizer is not None
+    from app.core.config import Settings
+
+    text = open(Path(__file__).parents[2] / "docs" / "ARCHITECTURE.md", encoding="utf-8").read()
+    defaults = Settings.model_fields  # the shipped defaults, whatever a local .env says
+    chunks = chunk_text(text, defaults["chunk_size"].default, defaults["chunk_overlap"].default)
+    lengths = [len(tokenizer.encode(c).ids) for c in chunks]  # includes [CLS] and [SEP]
+    assert len(chunks) > 5
+    assert max(lengths) <= 256
+    # Formatting is sliced from the original text, not re-joined.
+    assert any("\n" in c for c in chunks)
 
 
 def test_extract_text_reads_plain_text_and_markdown(tmp_path):

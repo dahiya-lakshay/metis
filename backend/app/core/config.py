@@ -41,8 +41,10 @@ class Settings(BaseSettings):
     max_chunks_per_document: int = 0
 
     # Chunking
-    chunk_size: int = 512
-    chunk_overlap: int = 50
+    # In embedding-model tokens. 230 + 2 special tokens fits all-MiniLM-L6-v2's
+    # 256-token input, so no part of a chunk is truncated when embedded.
+    chunk_size: int = 230
+    chunk_overlap: int = 40
 
     # Retrieval
     top_k_retrieval: int = 20
