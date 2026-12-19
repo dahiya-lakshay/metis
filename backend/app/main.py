@@ -2,6 +2,7 @@
 METIS Enterprise Knowledge Intelligence API
 Main FastAPI application entry point.
 """
+import asyncio
 import time
 from contextlib import asynccontextmanager
 
@@ -23,15 +24,17 @@ async def lifespan(app: FastAPI):
     # Initialize database
     await init_db()
 
-    # Warm up embedding model (lazy load in background)
+    # Load both models before serving, so the first upload and the first
+    # question do not pay for it. get_reranker() handles its own failures.
     try:
         from app.services.ingestion import get_embedding_model
-        import asyncio
-        loop = asyncio.get_event_loop()
-        await loop.run_in_executor(None, get_embedding_model)
+        await asyncio.to_thread(get_embedding_model)
         logger.info("Embedding model warmed up")
     except Exception as e:
         logger.warning(f"Embedding model warmup failed: {e}")
+
+    from app.services.retrieval import get_reranker
+    await asyncio.to_thread(get_reranker)
 
     logger.info("METIS API ready", extra={"port": settings.api_port})
     yield

@@ -4,6 +4,7 @@ Parse → Clean → Chunk → Embed → Store in ChromaDB
 """
 import time
 import asyncio
+import threading
 from typing import List, Dict, Any, Tuple
 from datetime import datetime
 
@@ -133,6 +134,16 @@ def chunk_text(
 # ─── Embeddings ──────────────────────────────────────────────────────────────
 
 _embedding_model = None
+_embedding_model_lock = threading.Lock()
+
+# Documents are indexed one at a time. Each ingestion holds its extracted text
+# and chunks in memory, so this bounds peak memory on small instances, and it
+# keeps concurrent uploads from competing for the same CPU.
+_ingestion_slot = asyncio.Semaphore(1)
+
+# Chunks embedded and written to the vector store per step. Writing each batch
+# as soon as it is embedded keeps memory flat regardless of document size.
+INGEST_BATCH_SIZE = 32
 
 
 def _hub_model_id(name: str) -> str:
@@ -149,10 +160,13 @@ def get_embedding_model():
     """
     global _embedding_model
     if _embedding_model is None:
-        logger.info(f"Loading embedding model: {settings.local_embedding_model}")
-        from fastembed import TextEmbedding
-        _embedding_model = TextEmbedding(_hub_model_id(settings.local_embedding_model))
-        logger.info("Embedding model loaded")
+        # Requests and ingestion call this from worker threads; load only once.
+        with _embedding_model_lock:
+            if _embedding_model is None:
+                logger.info(f"Loading embedding model: {settings.local_embedding_model}")
+                from fastembed import TextEmbedding
+                _embedding_model = TextEmbedding(_hub_model_id(settings.local_embedding_model))
+                logger.info("Embedding model loaded")
     return _embedding_model
 
 
@@ -207,9 +221,25 @@ async def update_document_status(
 
 async def process_document(doc_id: str, file_path: str, file_type: str, original_filename: str):
     """
-    Full ingestion pipeline for a single document.
-    Runs in background after upload.
+    Full ingestion pipeline for a single document. Runs in the background
+    after upload.
+
+    CPU-bound steps (text extraction, embedding, vector-store writes) run in
+    worker threads, so the API keeps answering requests and health checks
+    while a large document is indexed.
     """
+    async with _ingestion_slot:
+        await _process_document(doc_id, file_path, file_type, original_filename)
+
+
+def _delete_document_chunks(doc_id: str) -> None:
+    collection = get_chroma_collection()
+    existing = collection.get(where={"document_id": doc_id}, include=[])
+    if existing["ids"]:
+        collection.delete(ids=existing["ids"])
+
+
+async def _process_document(doc_id: str, file_path: str, file_type: str, original_filename: str):
     logger.info(f"Starting ingestion for document {doc_id}: {original_filename}")
     start = time.time()
 
@@ -218,7 +248,7 @@ async def process_document(doc_id: str, file_path: str, file_type: str, original
         await update_document_status(doc_id, "processing")
 
         # 2. Extract text
-        pages, page_count = extract_text(file_path, file_type)
+        pages, page_count = await asyncio.to_thread(extract_text, file_path, file_type)
         if not pages:
             raise ValueError("No text could be extracted from the document")
 
@@ -250,42 +280,39 @@ async def process_document(doc_id: str, file_path: str, file_type: str, original
                     "source": original_filename,
                 })
                 global_chunk_idx += 1
+        del pages  # the chunks now hold the text
 
         if not all_chunks:
             raise ValueError("Document produced no chunks after text extraction")
 
+        limit = settings.max_chunks_per_document
+        if limit and len(all_chunks) > limit:
+            raise ValueError(
+                f"Document is too long for this deployment: {len(all_chunks)} chunks, "
+                f"limit {limit}. Split it into smaller documents."
+            )
+
         # 5. Update status to embedding
         await update_document_status(doc_id, "embedding", chunk_count=len(all_chunks))
 
-        # 6. Generate embeddings in batches
-        batch_size = 32
-        all_embeddings = []
-        for i in range(0, len(all_chunks), batch_size):
-            batch = all_chunks[i:i + batch_size]
-            embeddings = embed_texts(batch)
-            all_embeddings.extend(embeddings)
-            await asyncio.sleep(0)  # yield control
-
-        # 7. Store in ChromaDB
-        collection = get_chroma_collection()
-        chunk_ids = [f"{doc_id}_chunk_{i}" for i in range(len(all_chunks))]
-
-        # Delete any existing chunks for this document
+        # 6. Replace any chunks from an earlier run of this document
         try:
-            existing = collection.get(where={"document_id": doc_id})
-            if existing["ids"]:
-                collection.delete(ids=existing["ids"])
-        except Exception:
-            pass
+            await asyncio.to_thread(_delete_document_chunks, doc_id)
+        except Exception as e:
+            logger.warning(f"Could not clear earlier chunks for {doc_id}: {e}")
 
-        # Add in batches (ChromaDB has a limit)
-        chroma_batch = 100
-        for i in range(0, len(all_chunks), chroma_batch):
-            collection.add(
-                ids=chunk_ids[i:i + chroma_batch],
-                documents=all_chunks[i:i + chroma_batch],
-                embeddings=all_embeddings[i:i + chroma_batch],
-                metadatas=all_metadata[i:i + chroma_batch],
+        # 7. Embed and store batch by batch, so only one batch of vectors is
+        #    held in memory at a time.
+        collection = get_chroma_collection()
+        for i in range(0, len(all_chunks), INGEST_BATCH_SIZE):
+            batch = all_chunks[i:i + INGEST_BATCH_SIZE]
+            embeddings = await asyncio.to_thread(embed_texts, batch)
+            await asyncio.to_thread(
+                collection.add,
+                ids=[m["chunk_id"] for m in all_metadata[i:i + INGEST_BATCH_SIZE]],
+                documents=batch,
+                embeddings=embeddings,
+                metadatas=all_metadata[i:i + INGEST_BATCH_SIZE],
             )
 
         # 8. Mark as indexed
@@ -309,5 +336,10 @@ async def process_document(doc_id: str, file_path: str, file_type: str, original
 
     except Exception as e:
         logger.error(f"Ingestion failed for {doc_id}: {e}")
+        # Do not leave a partially indexed document searchable.
+        try:
+            await asyncio.to_thread(_delete_document_chunks, doc_id)
+        except Exception as cleanup_error:
+            logger.warning(f"Could not remove partial chunks for {doc_id}: {cleanup_error}")
         await update_document_status(doc_id, "failed", error_message=str(e))
         raise

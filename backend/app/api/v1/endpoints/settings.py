@@ -52,6 +52,7 @@ async def get_settings():
             "upload_dir": settings.upload_dir,
             "chroma_persist_dir": settings.chroma_persist_dir,
             "max_file_size_mb": settings.max_file_size_mb,
+            "max_chunks_per_document": settings.max_chunks_per_document,
         },
         "supported_formats": ["pdf", "docx", "doc", "txt", "md"],
     }

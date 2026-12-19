@@ -1,6 +1,7 @@
 """
 Chat / RAG query endpoint with streaming SSE support.
 """
+import asyncio
 import uuid
 import json
 import time
@@ -111,7 +112,10 @@ async def query_knowledge_base(request: QueryRequest, background_tasks: Backgrou
 
     # Retrieve
     retrieval_start = time.time()
-    chunks, retrieval_timings = retrieve_chunks(request.query, top_k_rerank=request.top_k)
+    # Embedding and reranking are CPU-bound: run them off the event loop.
+    chunks, retrieval_timings = await asyncio.to_thread(
+        retrieve_chunks, request.query, top_k_rerank=request.top_k
+    )
     latency_retrieval_ms = round((time.time() - retrieval_start) * 1000, 2)
 
     # Conversation history
@@ -197,7 +201,10 @@ async def stream_query(request: QueryRequest, background_tasks: BackgroundTasks)
             await session.commit()
 
     # Retrieve
-    chunks, retrieval_timings = retrieve_chunks(request.query, top_k_rerank=request.top_k)
+    # Embedding and reranking are CPU-bound: run them off the event loop.
+    chunks, retrieval_timings = await asyncio.to_thread(
+        retrieve_chunks, request.query, top_k_rerank=request.top_k
+    )
     latency_retrieval_ms = round((time.time() - total_start) * 1000, 2)
 
     # Build citations from chunks
