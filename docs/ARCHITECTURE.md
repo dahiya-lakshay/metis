@@ -23,11 +23,26 @@ which the UI polls through `GET /ingest/status/{id}`.
 |---|---|
 | Extract | PDF page by page (`pypdf`, so chunks keep page numbers), DOCX paragraphs, TXT/Markdown as UTF-8 |
 | Chunk | Word windows of `CHUNK_SIZE × 0.75` words (384 by default) overlapping by `CHUNK_OVERLAP × 0.75` (37) |
-| Embed | `all-MiniLM-L6-v2` in batches of 32, or OpenAI embeddings if configured |
-| Store | ChromaDB collection (cosine HNSW) in batches of 100; reprocessing deletes old chunks first |
+| Embed | `all-MiniLM-L6-v2` on ONNX Runtime, or OpenAI embeddings if configured |
+| Store | ChromaDB collection (cosine HNSW); reprocessing deletes old chunks first |
 
 Each chunk carries `document_id`, `document_name`, `page_number` and `chunk_index`, which become
 its citation.
+
+Ingestion is built to run on a small CPU instance without disturbing the rest of the API:
+
+- **Off the event loop.** Extraction, embedding and vector-store writes run in worker threads
+  (`asyncio.to_thread`), so chat requests and health checks are answered while a document is
+  indexed. Retrieval in the chat endpoints runs the same way.
+- **Flat memory.** Chunks are embedded and written 32 at a time, so only one batch of vectors is
+  held in memory regardless of document length.
+- **One at a time.** Documents are indexed sequentially, which bounds peak memory and keeps
+  concurrent uploads from competing for the same CPU.
+- **Bounded work.** `MAX_FILE_SIZE_MB` rejects oversized uploads, and `MAX_CHUNKS_PER_DOCUMENT`
+  (off by default) rejects documents too long to index in reasonable time. Indexing time follows
+  the amount of text, not the file size, so the chunk limit is the one that bounds it.
+- **No partial documents.** If indexing fails midway, the chunks already written are removed, so
+  a failed document is never partly searchable.
 
 ## 2. Hybrid retrieval — `services/retrieval.py`
 
